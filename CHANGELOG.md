@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-07 — 2.18.0
+
+Release (« Oui, 2.18.0 ») des liens Wowhead dans BiS Route. Mineure : une fonction neuve. Version dans les
+trois .toc et `SP.VERSION`, entrée `SP.Changelog["2.18.0"]` (texte montré à Cruzz avant le tag),
+`.github/RELEASE_NOTES.md`. Le code est dans le commit précédent.
+
+---
+
 ## 2026-12-07 — BiS Route : liens du gear planner de Wowhead
 
 Demande de Cruzz (« check comment les liens du gearplanner wowhead fonctionne, et fait en sorte que l'addon
