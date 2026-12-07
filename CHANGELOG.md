@@ -4,6 +4,30 @@
 
 ---
 
+## 2026-12-07 — BiS Route : liens du gear planner de Wowhead
+
+Demande de Cruzz (« check comment les liens du gearplanner wowhead fonctionne, et fait en sorte que l'addon
+fonctionne avec »), avec son lien d'un guerrier orc.
+- **Le format** : `wowhead.com/forever/gear-planner/<classe>/<race>/<code>`. Le premier caractère du code est la
+  version (5 aujourd'hui) ; ensuite six bits par caractère, des nombres de longueur variable (les premiers bits
+  disent combien de caractères suivent) : jeu (16 = Forever), genre, niveau, talents (par arbre : nombre de
+  talents, puis les chiffres sept par nombre), deux chaînes, puis les objets (drapeaux, emplacement Wowhead, objet,
+  puis suffixe, amélioration, reforge, gemmes, enchantements selon les drapeaux). Lu d'après le lecteur de wowsims
+  (`wowhead_hash.ts`, MIT), rien de Wowhead lui-même (son robots.txt ferme le site aux agents d'IA).
+- **`Import.lua`** : lecture de ces liens, emplacements Wowhead → les 17 de la liste (chemise et tabard laissés),
+  race en numéros wowsims, enchantements ignorés (des sorts, pas les numéros de wowsims ; le module ne s'en sert
+  pas). Un lien coupé à n'importe quelle longueur dit « coupé » ; un autre jeu (classic, retail, langue seule)
+  est nommé ; l'ancien format demande de recopier le lien ; une classe hors Forever le dit. Les spés par classe
+  (`CLASS_SPECS`, ordre des arbres de talents) remplacent la liste plate des champs de spé.
+- **La spé** : le lien ne la donne pas. Choix de Cruzz : boutons des spés de la classe dans la fenêtre d'import,
+  celle de l'arbre le plus rempli déjà choisie si le lien a des talents (égalité ou Farouche chat/ours : aucune),
+  Import bloqué tant qu'il en faut une. Classe à une spé : rien à choisir. Le lien de Cruzz n'a pas de talents.
+- Textes : fenêtre d'import, fenêtre vide, page de réglages, visite. Tests 273 verts (dont le lien de Cruzz, celui
+  du test de wowsims avec ses pièces attendues, toutes les coupes du lien), 54 mutations rouges, témoin vert,
+  autres suites identiques ; quatre fichiers copiés dans `_forever_` (identiques à HEAD avant).
+
+---
+
 ## 2026-12-07 — 2.17.0
 
 Release (« commit et mets sur wowup ») de BiS Route, après l'essai de Cruzz (« ça marche »). Mineure : un module

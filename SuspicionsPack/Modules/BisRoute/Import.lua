@@ -1,4 +1,5 @@
--- SuspicionsPack — BiS Route: reading a wowsims link (WoW: Forever only, see the .toc gate)
+-- SuspicionsPack — BiS Route: reading a wowsims or Wowhead gear planner link (WoW: Forever only,
+-- see the .toc gate)
 --
 -- A wowsims.com/forever page keeps the whole sim in its address, after the "#":
 -- base64url( zlib( protobuf IndividualSimSettings ) ). Of that, the list needs the player
@@ -130,12 +131,32 @@ end
 -- ============================================================
 -- The messages
 -- ============================================================
--- The oneof spec fields of Player (api.proto): the ones a link can carry.
-local SPEC_FIELDS = {
-    [12] = true, [13] = true, [53] = true, [14] = true, [17] = true, [20] = true, [21] = true,
-    [22] = true, [23] = true, [24] = true, [55] = true, [29] = true, [30] = true, [31] = true,
-    [32] = true, [35] = true, [37] = true, [38] = true,
+-- Each class's specs, as Player's oneof spec fields (api.proto), and the spec each talent tree
+-- means, in the game's tree order: false where a tree is two specs (Feral: cat or bear).
+local CLASS_SPECS = {
+    [1]  = { specs = { 37, 38 }, trees = { 37, 37, 38 } },            -- Warrior: DPS (Arms, Fury), Protection
+    [2]  = { specs = { 21, 22, 23 }, trees = { 21, 22, 23 } },        -- Paladin: Holy, Protection, Retribution
+    [3]  = { specs = { 17 } },                                         -- Hunter
+    [4]  = { specs = { 29 } },                                         -- Rogue
+    [5]  = { specs = { 55, 24 }, trees = { 55, 55, 24 } },            -- Priest: Healer (Discipline, Holy), DPS (Shadow)
+    [7]  = { specs = { 30, 31, 32 }, trees = { 30, 31, 32 } },        -- Shaman: Elemental, Enhancement, Restoration
+    [8]  = { specs = { 20 } },                                         -- Mage
+    [9]  = { specs = { 35 } },                                         -- Warlock
+    [11] = { specs = { 12, 13, 53, 14 }, trees = { 12, false, 14 } }, -- Druid: Balance, Feral cat and bear, Restoration
 }
+-- The spec fields a link can carry.
+local SPEC_FIELDS = {}
+for _, c in pairs(CLASS_SPECS) do
+    for _, spec in ipairs(c.specs) do SPEC_FIELDS[spec] = true end
+end
+
+-- A class's specs, in tree order (empty for a class Forever does not have).
+function Import.SpecsOf(class)
+    local c = CLASS_SPECS[class]
+    local out = {}
+    for i, spec in ipairs(c and c.specs or {}) do out[i] = spec end
+    return out
+end
 
 local function ReadItemSpec(bytes)
     local spec = { id = 0, suffix = 0, enchant = 0 }
@@ -195,6 +216,164 @@ local function ReadPlayer(bytes)
 end
 
 -- ============================================================
+-- A Wowhead gear planner link
+-- ============================================================
+-- wowhead.com/forever/gear-planner/<class>/<race>/<code>. The code's first character is its
+-- format; format 5, the one Wowhead writes, holds six bits per character and numbers of variable
+-- length, a number's leading bits saying how many characters follow. After the format: game
+-- version, gender, level, the talents, two strings, then the items, each its flags, Wowhead's
+-- slot, the item, then what its flags announce. After wowsims' reader of the same links
+-- (ui/features/import-export/importers/wowhead_hash.ts, MIT). The link names no spec.
+local WH_FORMAT = 5
+local WH = {}
+do
+    local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    for i = 1, #alphabet do WH[byte(alphabet, i)] = i - 1 end
+end
+
+-- Wowhead's inventory slots, as the list's 17 (the shirt, 4, and the tabard, 19, left out).
+local WH_SLOTS = {
+    [1] = 1, [2] = 2, [3] = 3, [15] = 4, [5] = 5, [9] = 6, [10] = 7, [6] = 8, [7] = 9, [8] = 10,
+    [11] = 11, [12] = 12, [13] = 13, [14] = 14, [16] = 15, [17] = 16, [18] = 17,
+}
+local WH_CLASSES = {
+    warrior = 1, paladin = 2, hunter = 3, rogue = 4, priest = 5, shaman = 7, mage = 8, warlock = 9, druid = 11,
+}
+-- As wowsims' Race (common.proto), the numbers its links give.
+local WH_RACES = {
+    ["blood-elf"] = 1, dwarf = 2, gnome = 3, human = 4, ["night-elf"] = 5, orc = 6, tauren = 7, troll = 8,
+    undead = 9, ["high-order-skyborne"] = 10, ["windshaper-skyborne"] = 11,
+}
+
+-- The code's numbers, one by one: Number() reads the next (0 once the code runs out), Left() is
+-- how many characters remain (below 0 when a number ran past the end).
+local function WowheadReader(code)
+    local chars = {}
+    for i = 1, #code do
+        local v = WH[byte(code, i)]
+        if not v then return nil end
+        chars[i] = v
+    end
+    local pos = 1
+    local r = {}
+    function r.Left() return #chars - pos + 1 end
+    function r.Number()
+        local first = chars[pos]
+        pos = pos + 1
+        if not first then return 0 end
+        local extra, lead = 0, first
+        while lead >= 32 do
+            extra = extra + 1
+            lead = (lead * 2) % 64
+        end
+        local value, offset = extra < 6 and first % 2 ^ (5 - extra) or 0, 0
+        for n = 1, extra do
+            offset = offset + 2 ^ (5 * n)
+            value = value * 64 + (chars[pos] or 0)
+            pos = pos + 1
+        end
+        return value + offset
+    end
+    function r.Skip(n) pos = pos + n end
+    return r
+end
+
+-- The three trees' points: each tree its talent count, then its digits seven to a number, three
+-- bits each.
+local function WowheadTalents(r)
+    local points = {}
+    for tree = 1, 3 do
+        local sum, count = 0, r.Number()
+        while count > 0 and r.Left() > 0 do
+            local packed = r.Number()
+            for _ = 1, 7 do
+                if count == 0 then break end
+                sum = sum + packed % 8
+                packed = floor(packed / 8)
+                count = count - 1
+            end
+        end
+        points[tree] = sum
+    end
+    return points
+end
+
+-- The spec of the tree with the most points, when that tree is one spec; a class with one spec
+-- has it whatever the talents.
+local function SpecOfTalents(class, points)
+    local c = CLASS_SPECS[class]
+    if not c then return nil end
+    if #c.specs == 1 then return c.specs[1] end
+    local best, most, tie = nil, 0, false
+    for tree = 1, 3 do
+        if points[tree] > most then best, most, tie = tree, points[tree], false
+        elseif points[tree] == most and most > 0 then tie = true end
+    end
+    if not best or tie or not c.trees then return nil end
+    return c.trees[best] or nil
+end
+
+local function DecodeWowhead(text)
+    local path, rest = text:match("wowhead%.com/(.-)gear%-planner/?(.*)$")
+    local forever = false
+    for part in path:gmatch("[^/]+") do
+        if part:lower() == "forever" then forever = true end
+    end
+    if not forever then
+        -- Another game's planner; a two-letter first part is a language, the planner retail's.
+        local first = path:match("^([%w%-]+)/")
+        return nil, "whother", (first and #first > 2) and first or "retail"
+    end
+    local classSlug, raceSlug, code = rest:match("^([%a%-]+)/([%a%-]+)/?([%w_%-]*)")
+    if not classSlug then return nil, "nogear" end
+    local class = WH_CLASSES[classSlug:lower()]
+    if not class then return nil, "class" end
+    if code == "" then return nil, "nogear" end
+    if WH[byte(code, 1)] ~= WH_FORMAT then return nil, "whformat" end
+    local r = WowheadReader(code:sub(2))
+    if not r then return nil, "cut" end
+    r.Number()   -- game version (16: Forever)
+    r.Number()   -- gender
+    r.Number()   -- level
+    local points = WowheadTalents(r)
+    r.Skip(r.Number())   -- the talent calculator's own string
+    r.Skip(r.Number())   -- and another
+    if r.Left() <= 0 then return nil, "cut" end   -- even a planner with no gear writes its count
+
+    local items, any = {}, false
+    for slot = 1, Import.SLOTS do items[slot] = false end
+    local count = r.Number()
+    while count > 0 and r.Left() > 0 do
+        local flags, slot, id = r.Number(), r.Number(), r.Number()
+        local suffix = 0
+        if floor(flags / 128) % 2 == 1 then
+            local packed = r.Number()
+            suffix = packed % 2 == 1 and -floor(packed / 2) or floor(packed / 2)
+        end
+        if floor(flags / 64) % 2 == 1 then r.Number() end      -- an upgrade
+        if floor(flags / 32) % 2 == 1 then r.Number() end      -- a reforge
+        for _ = 1, floor(flags / 4) % 8 do r.Number() end      -- gems
+        for _ = 1, flags % 4 do r.Number() end                 -- enchants, as spells: not wowsims' numbers
+        if r.Left() < 0 then return nil, "cut" end
+        local mine = WH_SLOTS[slot]
+        if mine and id > 0 then
+            items[mine] = { id = id, suffix = suffix, enchant = 0 }
+            any = true
+        end
+        count = count - 1
+    end
+    if count > 0 then return nil, "cut" end
+    if not any then return nil, "nogear" end
+    return {
+        class  = class,
+        race   = WH_RACES[raceSlug:lower()],
+        spec   = SpecOfTalents(class, points),
+        items  = items,
+        source = "wowhead",
+    }
+end
+
+-- ============================================================
 -- The link
 -- ============================================================
 -- What a paste is: "forever" with the encoded part, another wowsims version, or not a link.
@@ -214,10 +393,14 @@ local function Split(text)
 end
 
 -- The list in a link, or nil and why: "empty" (nothing pasted), "notlink", "other" (another
--- version of wowsims, named third), "cut" (damaged or incomplete), "nogear".
+-- version of wowsims, named third), "cut" (damaged or incomplete), "nogear"; for a Wowhead link
+-- also "whother" (another game's planner, named third), "whformat", "class".
 -- A list: { class, race, spec, name, items = { [slot] = { id, suffix, enchant } or false },
--- weights = { w, p } when the link has its own }.
+-- weights = { w, p } when the link has its own, source = "wowhead" for a Wowhead link: its spec
+-- comes from its talents, or nil, and the player picks it }.
 function Import.Decode(text)
+    text = (text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text:match("wowhead%.com/.-gear%-planner") then return DecodeWowhead(text) end
     local hash, why, detail = Split(text)
     if not hash then return nil, why, detail end
     local bytes = Base64(hash:gsub("%s", ""))
@@ -258,15 +441,18 @@ end
 
 -- What to tell the player, for each reason Decode gives.
 Import.MESSAGES = {
-    empty   = "Paste a link from wowsims.com/forever.",
-    notlink = "This is not a wowsims link.",
-    other   = "This link is from wowsims %s, not Forever.",
-    cut     = "This link is cut or damaged. Copy it again from the address bar.",
-    nogear  = "This link holds no gear.",
+    empty    = "Paste a link from wowsims.com/forever or Wowhead's gear planner.",
+    notlink  = "This is not a wowsims or Wowhead gear planner link.",
+    other    = "This link is from wowsims %s, not Forever.",
+    whother  = "This Wowhead planner is %s's, not Forever's.",
+    whformat = "This Wowhead link is in an older format. Open it on Wowhead, then copy the address again.",
+    class    = "This link is for a class Forever does not have.",
+    cut      = "This link is cut or damaged. Copy it again from the address bar.",
+    nogear   = "This link holds no gear.",
 }
 
 function Import.Message(why, detail)
     local text = Import.MESSAGES[why] or Import.MESSAGES.cut
-    if why == "other" then return text:format(detail or "?") end
+    if why == "other" or why == "whother" then return text:format(detail or "?") end
     return text
 end

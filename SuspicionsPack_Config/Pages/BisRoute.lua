@@ -16,13 +16,13 @@ GUI.RegisterPage{
     name     = "BiS Route",
     category = "items",
     dbKey    = "bisRoute",
-    keywords = "bis best in slot wowsims sim list gear route dungeon boss drop loot vendor reals " ..
+    keywords = "bis best in slot wowsims wowhead gear planner sim list gear route dungeon boss drop loot vendor reals " ..
                "currency quest craft alternative upgrade tooltip alert roll",
-    tip      = "Imports a best-in-slot list from wowsims.com/forever and turns it into a route: which dungeon to run, in what order, and where each piece comes from.",
+    tip      = "Imports a best-in-slot list from wowsims.com/forever or Wowhead's gear planner and turns it into a route: which dungeon to run, in what order, and where each piece comes from.",
     build = function(parent)
         local page, db, c1 = GUI.ModulePage(parent, "bisRoute", "BisRoute",
             "BiS Route",
-            "Paste a wowsims.com/forever link and get a route to your best-in-slot gear: the " ..
+            "Paste a wowsims.com/forever or Wowhead gear planner link and get a route to your best-in-slot gear: the " ..
             "dungeons in order, the bosses, the quests, the vendors and what they cost.",
             nil, "Reminders")
 
@@ -45,7 +45,7 @@ GUI.RegisterPage{
         }
 
         local c2 = page:Card("Good to know")
-        c2:Note("On wowsims.com/forever, set up your gear, then copy the page's address: the whole list is in it.")
+        c2:Note("On wowsims.com/forever or Wowhead's gear planner, set up your gear, then copy the page's address: the whole list is in it. A Wowhead link does not say its spec: pick it when you import.")
         c2:Note("Each character keeps its own lists, one of them active.")
         c2:Note("The order is set when a list is imported or made active, and at login. It does not move while you play: pieces are only ticked off.")
         c2:Note("Pix Xizzix's prices in reals come with the pack. Any vendor you open is read again, for all your characters; one you never opened may show its pieces without a price.")

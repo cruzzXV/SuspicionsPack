@@ -871,7 +871,7 @@ function Render()
     if not list then
         main.eyebrow:SetText("")
         main.title:SetText("No list yet")
-        main.lead:SetText("Import a list from wowsims.com/forever: set up your gear there, copy the page link, and paste it here.")
+        main.lead:SetText("Import a list from wowsims.com/forever or Wowhead's gear planner: set up your gear there, copy the page link, and paste it here.")
         scroll:Hide()
         emptyBox:Show()
         return
@@ -975,11 +975,11 @@ local function BuildDialog()
     help:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
     help:SetPoint("RIGHT", box, "RIGHT", -20, 0)
     help:SetWordWrap(true)
-    help:SetText("On wowsims.com/forever, set up your gear, then copy the page link (the address bar) and paste it here.")
+    help:SetText("On wowsims.com/forever or Wowhead's gear planner, set up your gear, then copy the page link (the address bar) and paste it here.")
 
     local l1 = Text(box, 11, FT.heading)
     l1:SetPoint("TOPLEFT", help, "BOTTOMLEFT", 0, -14)
-    l1:SetText("wowsims link")
+    l1:SetText("Link")
     local link = CreateFrame("EditBox", nil, box, "InputBoxTemplate")
     link:SetSize(432, 22)
     link:SetPoint("TOPLEFT", l1, "BOTTOMLEFT", 6, -4)
@@ -991,9 +991,30 @@ local function BuildDialog()
     result:SetPoint("RIGHT", box, "RIGHT", -20, 0)
     result:SetWordWrap(true)
 
+    -- A Wowhead link names no spec: its class's specs as buttons, its talents' one already picked.
+    local specRow = CreateFrame("Frame", nil, box)
+    specRow:SetSize(440, 22)
+    specRow:SetPoint("TOPLEFT", result, "BOTTOMLEFT", 0, -10)
+    local specLabel = Text(specRow, 11, FT.heading)
+    specLabel:SetPoint("LEFT", specRow, "LEFT", 0, 0)
+    specLabel:SetText("Spec")
+    specRow.buttons = {}
+    for i = 1, 4 do
+        local b = CreateFrame("Button", nil, specRow, "UIPanelButtonTemplate")
+        b:SetSize(96, 22)
+        b:SetPoint("LEFT", specRow, "LEFT", 40 + (i - 1) * 100, 0)
+        specRow.buttons[i] = b
+    end
+    specRow:Hide()
+
     local l2 = Text(box, 11, FT.heading)
-    l2:SetPoint("TOPLEFT", result, "BOTTOMLEFT", 0, -12)
     l2:SetText("List name")
+    local function Layout()
+        l2:ClearAllPoints()
+        l2:SetPoint("TOPLEFT", specRow:IsShown() and specRow or result, "BOTTOMLEFT", 0, -12)
+        box:SetHeight(specRow:IsShown() and 296 or 262)
+    end
+    Layout()
     local name = CreateFrame("EditBox", nil, box, "InputBoxTemplate")
     name:SetSize(260, 22)
     name:SetPoint("TOPLEFT", l2, "BOTTOMLEFT", 6, -4)
@@ -1009,17 +1030,10 @@ local function BuildDialog()
     cancel:SetPoint("RIGHT", ok, "LEFT", -8, 0)
     cancel:SetText(CANCEL or "Cancel")
 
-    local decoded
-    local function Check()
-        local list, why, detail = Import.Decode(link:GetText())
-        decoded = list
-        if not list then
-            local text = link:GetText():gsub("%s", "") == "" and "" or Import.Message(why, detail)
-            result:SetText(text)
-            Tint(result, { 0.9, 0.35, 0.3, 1 })
-            ok:Disable()
-            return
-        end
+    local decoded, pickSpec
+    -- The decoded list as the dialog shows it; Import waits for a spec while one is to pick.
+    local function Paint()
+        local list = decoded
         local pieces = 0
         for slot = 1, 17 do if list.items[slot] then pieces = pieces + 1 end end
         local text = ("%s · %d pieces"):format(ListLabel(list), pieces)
@@ -1027,18 +1041,53 @@ local function BuildDialog()
             text = text .. " · made for a " .. ClassName(list.class) .. ", not your class"
         end
         if list.weights then text = text .. " · its own EP weights" end
+        local waiting = pickSpec and not list.spec
+        if waiting then text = text .. " · pick its spec" end
         result:SetText(text)
-        Tint(result, GREEN)
+        Tint(result, waiting and FT.gold or GREEN)
+        for _, b in ipairs(specRow.buttons) do
+            if b.spec and b.spec == list.spec then b:LockHighlight() else b:UnlockHighlight() end
+        end
         if name:GetText() == "" or name.auto then
             local spec = list.spec and SP.BisRouteData.specs[list.spec]
             name:SetText((spec and spec.name ~= "" and spec.name) or ClassName(list.class))
             name.auto = true
         end
-        ok:Enable()
+        if waiting then ok:Disable() else ok:Enable() end
+    end
+    local function Check()
+        local list, why, detail = Import.Decode(link:GetText())
+        decoded = list
+        local specs = list and list.source == "wowhead" and Import.SpecsOf(list.class) or {}
+        pickSpec = #specs > 1
+        specRow:SetShown(pickSpec)
+        for i, b in ipairs(specRow.buttons) do
+            local spec = pickSpec and specs[i]
+            b.spec = spec or nil
+            b:SetShown(spec and true or false)
+            if spec then b:SetText(SP.BisRouteData.specs[spec].name) end
+        end
+        Layout()
+        if not list then
+            local text = link:GetText():gsub("%s", "") == "" and "" or Import.Message(why, detail)
+            result:SetText(text)
+            Tint(result, { 0.9, 0.35, 0.3, 1 })
+            ok:Disable()
+            return
+        end
+        Paint()
+    end
+    for _, b in ipairs(specRow.buttons) do
+        b:SetScript("OnClick", function(self)
+            if decoded and self.spec then
+                decoded.spec = self.spec
+                Paint()
+            end
+        end)
     end
     local function Close() shade:Hide(); link:ClearFocus(); name:ClearFocus() end
     local function Do()
-        if not decoded then return end
+        if not decoded or (pickSpec and not decoded.spec) then return end
         local d = CharData()
         local label = name:GetText():gsub("^%s+", ""):gsub("%s+$", "")
         if label == "" then label = ListLabel(decoded) end
@@ -1067,6 +1116,9 @@ local function BuildDialog()
         name:SetText("")
         name.auto = true
         result:SetText("")
+        decoded, pickSpec = nil, false
+        specRow:Hide()
+        Layout()
         ok:Disable()
         shade:Show()
         link:SetFocus()

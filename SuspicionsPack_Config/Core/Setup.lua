@@ -44,7 +44,7 @@ local FEATURES = {
         text = "A spellbook tab with a ready-made macro for each of your spells. Drag them to your bars, then " ..
                "right-click one to choose who it casts on: your mouseover, your focus, yourself." },
     bisroute         = { module = "BisRoute",         icon = "INV_Misc_Map_01",
-        text = "Paste a wowsims.com/forever link and get a route to your best-in-slot gear: which dungeon next, " ..
+        text = "Paste a wowsims.com/forever or Wowhead gear planner link and get a route to your best-in-slot gear: which dungeon next, " ..
                "which boss drops what, what the vendors cost. A banner tells you when a piece drops." },
     professionmarks  = { module = "ProfessionMarks",  icon = "Trade_Alchemy",
         line = "Your professions' icons on the bag items they use." },
