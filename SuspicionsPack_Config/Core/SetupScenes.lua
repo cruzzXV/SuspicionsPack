@@ -620,6 +620,150 @@ Scenes.macroactionbar = function(h, w, ht)
     end
 end
 
+-- BiS Route's window in small: three steps of a route, with pieces from Stratholme,
+-- Blackrock Spire and Scholomance. Items and zones are named by the client, bosses as the
+-- module names them (SP.BisRoute.NpcName). A piece drops, the module's banner says so, the
+-- piece is ticked; the first step done, the next one is the one to run.
+local BIS_STEPS = {
+    { zone = 2017, name = "Stratholme", level = 55, pieces = {
+        { 13340, 10440, "Baron Rivendare" }, { 13404, 10516, "The Unforgiven" },
+        { 12103, 10812, "Grand Crusader Dathrohan" } } },
+    { zone = 1583, name = "Blackrock Spire", level = 53, pieces = {
+        { 12935, 10429, "Warchief Rend Blackhand" }, { 12940, 10429, "Warchief Rend Blackhand" } } },
+    { zone = 2057, name = "Scholomance", level = 57, pieces = {
+        { 13398, 1853, "Darkmaster Gandling" } } },
+}
+-- { step, piece, when it drops }: the banner then, the tick 0.8 s later.
+local BIS_DROPS = { { 1, 1, 0.4 }, { 1, 2, 1.9 }, { 1, 3, 3.4 }, { 2, 1, 5.2 } }
+
+Scenes.bisroute = function(h, w, ht)
+    Screen(h, 0.36)
+    local FT = SP.Skin.FOREVER_TEXT
+    local BR = SP.BisRoute
+    local function Zone(s)
+        local name = C_Map and C_Map.GetAreaInfo and C_Map.GetAreaInfo(s.zone)
+        return (name and name ~= "") and name or s.name
+    end
+    local function Boss(p)
+        return (BR and BR.NpcName and BR.NpcName(p[2])) or p[3]
+    end
+    local function Quality(id)
+        local q = C_Item and C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+        local c = q and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+        if c then return c.r, c.g, c.b end
+        return 0.64, 0.21, 0.93
+    end
+
+    local winW = min(w - 40, 380)
+    local win = CreateFrame("Frame", nil, h)
+    win:SetSize(winW, ht - 24)
+    win:SetPoint("LEFT", h, "LEFT", 20, 0)
+    SP.Skin.PlumberBox(win)
+    local back = win:CreateTexture(nil, "BACKGROUND", nil, -1)
+    back:SetPoint("TOPLEFT", 4, -4)
+    back:SetPoint("BOTTOMRIGHT", -4, 4)
+    back:SetColorTexture(0.08, 0.06, 0.05, 0.94)
+    local head = Text(win, 12, FT.gold[1], FT.gold[2], FT.gold[3], "BiS Route")
+    head:SetPoint("TOPLEFT", 12, -10)
+    local count = Text(win, 11, FT.readable[1], FT.readable[2], FT.readable[3])
+    count:SetPoint("TOPRIGHT", -12, -10)
+
+    local cards, total, y = {}, 0, 30
+    for i, s in ipairs(BIS_STEPS) do
+        local card = CreateFrame("Frame", nil, win)
+        card:SetSize(winW - 20, 24 + #s.pieces * 17)
+        card:SetPoint("TOPLEFT", 10, -y)
+        card.bg = Fill(card, "BACKGROUND", 0, 0, 0, 0.3)
+        card.bg:SetAllPoints()
+        card.edge = Fill(card, "BORDER", FT.gold[1], FT.gold[2], FT.gold[3], 0.9)
+        card.edge:SetPoint("TOPLEFT")
+        card.edge:SetPoint("BOTTOMLEFT")
+        card.edge:SetWidth(2)
+        local title = Text(card, 12, FT.cream[1], FT.cream[2], FT.cream[3], i .. ". " .. Zone(s))
+        title:SetPoint("TOPLEFT", 10, -5)
+        local sub = Text(card, 10, FT.readable[1], FT.readable[2], FT.readable[3], "Dungeon \194\183 level " .. s.level)
+        sub:SetPoint("LEFT", title, "RIGHT", 8, 0)
+        card.tag = Text(card, 10, FT.gold[1], FT.gold[2], FT.gold[3])
+        card.tag:SetPoint("TOPRIGHT", -8, -6)
+        card.rows = {}
+        for j, p in ipairs(s.pieces) do
+            local row = CreateFrame("Frame", nil, card)
+            row:SetSize(winW - 40, 16)
+            row:SetPoint("TOPLEFT", 10, -22 - (j - 1) * 17)
+            local icon = Icon(row, ItemIcon(p[1], "INV_Misc_QuestionMark"), 14)
+            icon:SetPoint("LEFT")
+            local name = GameText(row, 11, 1, 1, 1, ItemName(p[1], ""))
+            name:SetTextColor(Quality(p[1]))
+            name:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+            local boss = Text(row, 10, FT.readable[1], FT.readable[2], FT.readable[3], Boss(p))
+            boss:SetPoint("RIGHT", -20, 0)
+            row.check = row:CreateTexture(nil, "OVERLAY")
+            row.check:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
+            row.check:SetSize(12, 12)
+            row.check:SetPoint("RIGHT")
+            card.rows[j] = row
+            total = total + 1
+        end
+        cards[i] = card
+        y = y + card:GetHeight() + 8
+    end
+
+    -- The module's drop banner.
+    local banner = CreateFrame("Frame", nil, h)
+    banner:SetSize(210, 46)
+    banner:SetFrameLevel(h:GetFrameLevel() + 20)
+    SP.Skin.PlumberBox(banner)
+    local bback = banner:CreateTexture(nil, "BACKGROUND", nil, -1)
+    bback:SetPoint("TOPLEFT", 4, -4)
+    bback:SetPoint("BOTTOMRIGHT", -4, 4)
+    bback:SetColorTexture(0.08, 0.06, 0.05, 0.94)
+    local bIcon = Icon(banner, "INV_Misc_QuestionMark", 30)
+    bIcon:SetPoint("LEFT", 9, 0)
+    local bHead = Text(banner, 10, FT.gold[1], FT.gold[2], FT.gold[3], "BiS in the loot")
+    bHead:SetPoint("TOPLEFT", bIcon, "TOPRIGHT", 8, 0)
+    local bName = GameText(banner, 11, 1, 1, 1)
+    bName:SetPoint("BOTTOMLEFT", bIcon, "BOTTOMRIGHT", 8, 1)
+    bName:SetWidth(155)
+    bName:SetJustifyH("LEFT")
+    bName:SetWordWrap(false)
+
+    local t = 0
+    return function(dt)
+        t = (t + dt) % 7.5
+        local got, shown = {}, nil
+        for _, d in ipairs(BIS_DROPS) do
+            got[d[1] * 10 + d[2]] = t >= d[3] + 0.8
+            if t >= d[3] and t < d[3] + 1.3 then shown = d end
+        end
+        local have, nextStep = 0, nil
+        for i, card in ipairs(cards) do
+            local left = 0
+            for j, row in ipairs(card.rows) do
+                local mine = got[i * 10 + j] and true or false
+                row.check:SetShown(mine)
+                row:SetAlpha(mine and 0.5 or 1)
+                if mine then have = have + 1 else left = left + 1 end
+            end
+            if left > 0 and not nextStep then nextStep = i end
+            card:SetAlpha(left == 0 and 0.6 or 1)
+            card.tag:SetText(left == 0 and "Done" or (i == nextStep and "NEXT" or ""))
+            card.edge:SetShown(i == nextStep)
+            card.bg:SetColorTexture(0, 0, 0, i == nextStep and 0.42 or 0.26)
+        end
+        count:SetText(have .. " / " .. total)
+        banner:SetShown(shown ~= nil)
+        if shown then
+            local p = BIS_STEPS[shown[1]].pieces[shown[2]]
+            bIcon.tex:SetTexture(Path(ItemIcon(p[1], "INV_Misc_QuestionMark")))
+            bName:SetText(ItemName(p[1], ""))
+            bName:SetTextColor(Quality(p[1]))
+            local into = Ease((t - shown[3]) / 0.2)
+            banner:SetPoint("TOPRIGHT", h, "TOPRIGHT", -12, -12 + 16 * (1 - into))
+            banner:SetAlpha(min(into, Ease((shown[3] + 1.3 - t) / 0.2)))
+        end
+    end
+end
+
 -- A bag with Profession marks' own marks: the game's profession glyphs, chosen from the
 -- module's data (SP.ProfessionItems) and drawn by the module itself (NewMarks,
 -- ShowMarks), so they sit where they sit in your bags. Your professions when you

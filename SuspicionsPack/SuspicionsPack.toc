@@ -123,6 +123,12 @@ Modules\MacroActionBar\Macros.lua [AllowLoadGameType camelot][ExcludeLoadGameTyp
 Modules\MacroActionBar\Cleanup.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Modules\MacroActionBar\SpellBookTab.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Modules\MacroActionBar\ActionBars.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+# Forever only, same gate: a wowsims BiS list as a route in game. Data.lua is generated from
+# wowsims' database (MIT, see its LICENSE) by tests/gen_bis_sources.js.
+Modules\BisRoute\Data.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+Modules\BisRoute\Import.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+Modules\BisRoute\Route.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+Modules\BisRoute\BisRoute.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Modules\InterruptAlert\InterruptAlert.lua
 Modules\GatewayAlert\GatewayAlert.lua [AllowLoadGameType standard]
 Modules\CombatCross\CombatCross.lua [AllowLoadGameType standard]

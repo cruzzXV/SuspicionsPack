@@ -677,6 +677,16 @@ local DEFAULTS = {
             barMacroText    = true,   -- Alt over a bar macro shows its text
             macrosFullPopup = true,   -- warn when no macro slot is free
         },
+        -- Forever only (see the .toc gate). A wowsims BiS list as a route in game.
+        -- The lists are per character (char below), vendor prices account-wide.
+        bisRoute = {
+            enabled      = false,
+            remind       = true,   -- the pieces of a dungeon of the route, on entering it
+            tooltip      = true,   -- the piece's step in item tooltips
+            alert        = true,   -- a banner when a piece drops
+            alertSound   = true,
+            alternatives = true,   -- the same, calmer, for an item that beats what you wear
+        },
         -- 3D models in place of the flat portraits. Off by default: models
         -- cost GPU, and it reshapes every unit frame the moment it turns on.
         animatedPortraits = {
@@ -1084,6 +1094,8 @@ local DEFAULTS = {
         -- Forever: Macro Action Bar's per-character data (MacroActionBarCharDB in the
         -- original addon): each macro's settings, variants, recorded macros.
         macroActionBar = {},
+        -- Forever: BiS Route's imported lists and which one is active.
+        bisRoute = { lists = {}, active = 0 },
     },
     -- ── Account-wide data (every character, every profile) ───────────────
     global = {
@@ -1094,6 +1106,9 @@ local DEFAULTS = {
         -- Forever: Macro Action Bar's account data (MacroActionBarDB in the original
         -- addon): the page's settings, General macros, equipment macro settings.
         macroActionBar = {},
+        -- Forever: vendor prices BiS Route read off merchant windows,
+        -- [itemID] = { c = currency, n = amount, g = copper }.
+        bisRoutePrices = {},
     },
 }
 
@@ -1530,6 +1545,12 @@ function SP:ToggleGUI(input)
     if arg == "macros" then
         if not SP.MacroActionBar then print("SuspicionsPack: Macro Action Bar is only on WoW: Forever.")
         else SP.MacroActionBar.OpenPage() end
+        return
+    end
+    if arg == "bis" or arg == "bis status" then
+        if not SP.BisRoute then print("SuspicionsPack: BiS Route is only on WoW: Forever.")
+        elseif arg == "bis" then SP.BisRoute.Toggle()
+        else SP.BisRoute.PrintStatus() end
         return
     end
     if arg == "setup" then

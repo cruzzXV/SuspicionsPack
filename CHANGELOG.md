@@ -4,6 +4,57 @@
 
 ---
 
+## 2026-12-07 — BiS Route (Forever) : une liste wowsims devient un trajet en jeu
+
+Demande de Cruzz : importer une BiS liste de wowsims.com/forever par son lien, et avoir en jeu un trajet intelligent :
+quel donjon, dans quel ordre, et comment avoir chaque pièce. Maquette validée (« Oui, passe au code »).
+- **`Modules/BisRoute/Data.lua`** (généré, 327 Ko) : sources de chaque objet (boss, quête, marchand, recette,
+  réputation), stats et DPS, instances (carte, niveau, ailes LFG), poids EP par spé. Tiré de la base de wowsims
+  (MIT, `LICENSE` dans le dossier) et des DB2 du build 1.60.1.71309 par `tests/gen_bis_sources.js`. Les objets et
+  les noms sont des blocs de texte lus à la demande : aucune table par objet au login.
+- **`Import.lua`** : le lien (base64url, zlib par LibDeflate, protobuf minimal) → classe, race, spé, 17 pièces avec
+  enchantements, poids EP du lien s'il en a. Un lien coupé, d'une autre version de wowsims ou d'un autre site donne
+  un message clair.
+- **`Route.lua`** (Lua pur) : glouton « le plus de pièces pour l'effort », faction et classe filtrées, marchands
+  selon la monnaie (ce que les réals paient tout de suite, le reste après les donjons avec ce qu'il faut gagner),
+  donjons voisins regroupés (Rochenoire, Maleterres), puis par niveau. Alternatives : même emplacement, portable,
+  bat en EP ce que tu portes tant que la BiS n'est pas à toi (bijoux et objets à effet exclus).
+- **`BisRoute.lua`** : listes par personnage (une active), prix relevés à chaque marchand ouvert (compte entier),
+  fenêtre Plumber (colonne des emplacements, cartes d'étapes, import, menu des listes), rappel en entrant dans un
+  donjon du trajet, ligne d'infobulle, bannière et son quand une pièce tombe (butin ou jet), plus calme pour une
+  alternative. L'ordre est fixé à l'import, au changement de liste et au login ; il ne bouge pas en jeu.
+- **`Pages/BisRoute.lua`** (catégorie Items), réglages dans **`Core.lua`** (profil `bisRoute`, `char.bisRoute`,
+  `global.bisRoutePrices`), `/spack bis` et `/spack bis status`, lignes Forever seulement dans les deux `.toc`.
+- **`Core/Setup.lua`, `Core/SetupScenes.lua`** : étape « BiS Route » dans la visite (Forever : 11 étapes), avec une
+  scène : trois étapes, les pièces cochées une à une, la bannière.
+- Tests : `tests/test_bis_route.lua` (`run.py --bisroute`) 193 verts (199 après les prix livrés, plus bas) ; 25 mutations rouges, témoin vert. Les autres
+  suites sont identiques à HEAD (`--orphans` rouge avant comme après, clés des Datatexts ; « Forever has 10 steps »
+  passé à 11 dans `test_gui.lua`). Copié dans `_forever_` (identique à HEAD avant) : fichiers neufs, relancer le
+  client. Pas encore lancé en jeu.
+- **Prix en réals livrés** (« check les prix en réal sur wowhead ») : Wowhead et Kovarel interdisent les agents IA
+  dans leur robots.txt, et la DB2 du client a les coûts sans dire quel objet coûte quoi. Les 35 pièces de Pix Xizzix
+  de nos données viennent de la base Forever d'Icy Veins (fiche du PNJ 227853, lue le 2026-12-07), recoupées avec
+  les paliers des guides. Table dans `tests/gen_bis_sources.js` (il refuse un objet que Pix ne vend pas dans les
+  données), `Data.lua` régénéré. Un prix lu en jeu passe toujours devant. `BisRoute.lua` : un marchand qui confirme
+  le prix livré ne refait plus le trajet (seul un prix différent de celui compté le refait) ; `/spack bis status`
+  donne les prix lus et livrés. Note de la page de réglages mise à jour. 228175 et 228176 restent sans prix tant que
+  Pix n'est pas ouvert. Tests 199 verts, 29 mutations rouges, témoin vert, autres suites identiques ; copié dans
+  `_forever_` (installé = mon état précédent avant copie).
+- **Clic vers Dungeon Journal** (« click ouvre pas le dungeon journal ») : Forever n'a pas l'Encounter Journal, le
+  clic passe par l'addon Dungeon Journal d'Exehn. `JumpToBossDrop` sélectionnait le boss sans montrer la fenêtre du
+  journal : fermée, rien ne s'affichait. Le clic appelle maintenant `OpenItemSource` (ce qu'utilisent son clic
+  d'objet et son raccourci) : la fenêtre s'ouvre au boss, à la quête ou à la recette. La ligne « Click: open in
+  Dungeon Journal » ne s'affiche que si le journal a la pièce (`GetItemSource`) ; sans l'addon, rien. Le clic de la
+  colonne des emplacements reste « aller à l'étape ». Tests 208 verts, 33 mutations rouges (dont le retour à
+  `JumpToBossDrop`), témoin vert, autres suites identiques ; `BisRoute.lua` copié dans `_forever_`.
+- Premier essai en jeu (`/spack bis status`) : module actif, une liste, 9 étapes, nom de boss lu par le client.
+  Reste à voir : la fenêtre, le rappel en donjon, l'alerte, le lien Wowhead (`wowhead.com/forever/item=`).
+- À la prochaine release, ligne `SP.Changelog` à valider avec Cruzz : « New (Forever): BiS Route. Paste a
+  wowsims.com/forever link and get a route to your best-in-slot gear: dungeons in order, bosses, quests, vendors and
+  their price in reals. A banner when a piece or a good alternative drops. /spack bis. »
+
+---
+
 ## 2026-11-16 — 2.16.1
 
 Release (« push and tag it ») du retrait du node radar. Correctif et non mineure : un retrait, comme le Nudge Tool en

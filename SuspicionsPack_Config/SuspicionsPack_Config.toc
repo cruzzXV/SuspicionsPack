@@ -63,6 +63,7 @@ Pages\SimpleStats.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, 
 Pages\CampWheel.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Pages\TeleportMenu.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Pages\MacroActionBar.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+Pages\BisRoute.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Pages\FastLoot.lua
 Pages\Durability.lua
 Pages\GroupInvitations.lua
