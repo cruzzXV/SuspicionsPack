@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-07 — 2.17.0
+
+Release (« commit et mets sur wowup ») de BiS Route, après l'essai de Cruzz (« ça marche »). Mineure : un module
+neuf. Version dans les trois .toc et `SP.VERSION`, entrée `SP.Changelog["2.17.0"]` (texte montré à Cruzz avant le
+tag), `.github/RELEASE_NOTES.md`. Le module est dans le commit précédent.
+
+---
+
 ## 2026-12-07 — BiS Route (Forever) : une liste wowsims devient un trajet en jeu
 
 Demande de Cruzz : importer une BiS liste de wowsims.com/forever par son lien, et avoir en jeu un trajet intelligent :
