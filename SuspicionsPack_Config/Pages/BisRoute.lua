@@ -35,6 +35,9 @@ GUI.RegisterPage{
         page:Gate(alert, c1:Toggle{ key = "alertSound", label = "With a sound" })
         c1:Toggle{ key = "alternatives", label = "Good alternatives",
                    desc = "The same, calmer, for an item that beats what you wear while that slot's BiS is not yours yet." }
+        local reals = c1:Toggle{ key = "reals", label = "Loot the real",
+                   desc = "A banner when you kill a boss in Blackrock Depths or a dungeon after it, the first time today for that boss: each drops a real once a day. Not when your reals are at the cap." }
+        page:Gate(reals, c1:Toggle{ key = "realsSound", label = "With a sound" })
         c1:ButtonRow{
             text  = "Open",
             width = 100,

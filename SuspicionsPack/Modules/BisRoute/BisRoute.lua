@@ -222,17 +222,22 @@ local function WingName(lfg)
 end
 
 -- The creature cache, by a unit link of the NPC: works only for what the client has seen. Asked
--- once per NPC; wowsims' English name otherwise.
-local npcNames = {}
+-- once per NPC; wowsims' English name otherwise. In an instance the name comes back secret: the
+-- English one there, and asked again after the next zone change.
+local npcNames, npcSecret = {}, {}
 local function NpcName(npc)
     local name = npcNames[npc]
-    if name == nil then
+    if name == nil and not npcSecret[npc] then
         name = false
         if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
             local ok, data = pcall(C_TooltipInfo.GetHyperlink, ("unit:Creature-0-0-0-0-%d-0000000000"):format(npc))
             local line = ok and type(data) == "table" and data.lines and data.lines[1]
             local text = line and line.leftText
-            if type(text) == "string" and text ~= "" and not _issecretvalue(text) then name = text end
+            if _issecretvalue(text) then
+                npcSecret[npc], name = true, nil
+            elseif type(text) == "string" and text ~= "" then
+                name = text
+            end
         end
         npcNames[npc] = name
     end
@@ -1468,20 +1473,26 @@ local function BuildBanner()
 end
 
 local shownAt = 0
-local function ShowBanner(itemID, head, headColor, sub, sound)
+-- The banner, filled: an icon, a small head, a name, a line under it. Gone after `hold` seconds.
+local function Present(icon, head, headColor, name, nameColor, sub, sound, hold)
     if not banner then BuildBanner() end
-    banner.itemID = itemID
-    banner.icon:SetTexture(C_Item.GetItemIconByID(itemID) or 134400)
+    banner.icon:SetTexture(icon)
     banner.head:SetText(head)
     Tint(banner.head, headColor)
-    banner.name:SetText(ItemName(itemID))
-    Tint(banner.name, ItemColor(itemID))
+    banner.name:SetText(name)
+    Tint(banner.name, nameColor)
     banner.sub:SetText(sub)
     banner:Show()
     local at = GetTime()
     shownAt = at
-    C_Timer.After(10, function() if shownAt == at and banner then banner:Hide() end end)
-    if sound and BR:GetDB().alertSound then PlaySound(sound, "Master") end
+    C_Timer.After(hold, function() if shownAt == at and banner then banner:Hide() end end)
+    if sound then PlaySound(sound, "Master") end
+end
+
+local function ShowBanner(itemID, head, headColor, sub, sound)
+    Present(C_Item.GetItemIconByID(itemID) or 134400, head, headColor, ItemName(itemID), ItemColor(itemID), sub,
+        BR:GetDB().alertSound and sound, 10)
+    banner.itemID, banner.realsAt = itemID, nil
 end
 
 -- What a dropped item is to the active list: "bis", "alt" with the alternative, or nil.
@@ -1546,6 +1557,45 @@ function BR:OnLootRoll(_, rollID)
     if not GetLootRollItemLink or not rollID or _issecretvalue(rollID) then return end
     local id = ItemIDOf(GetLootRollItemLink(rollID))
     if id then Announce({ id }) end
+end
+
+-- ============================================================
+-- Reals on bosses
+-- ============================================================
+-- A boss killed where it drops a real, the first time today: a banner to go loot it, gone once a real
+-- comes in. Once a day per boss and per character, none at the cap. ENCOUNTER_END and BOSS_KILL both
+-- tell a kill: the first one heard counts.
+local REAL = 3469
+
+local function NextDailyReset()
+    local dt = C_DateAndTime
+    local left = dt and dt.GetSecondsUntilDailyReset and dt.GetSecondsUntilDailyReset()
+    if (_issecretvalue(left) or left == nil) and GetQuestResetTime then left = GetQuestResetTime() end
+    if _issecretvalue(left) or left == nil or left <= 0 then left = 86400 end
+    return time() + left
+end
+
+function BR:OnBossKill(event, encounterID, encounterName, _, _, success)
+    SP:Debug("bisroute", event, encounterID, encounterName, success)
+    if _issecretvalue(encounterID) or type(encounterID) ~= "number" then return end
+    if event == "ENCOUNTER_END" and (_issecretvalue(success) or (success ~= 1 and success ~= true)) then return end
+    local db = BR:GetDB()
+    local mapID = select(8, GetInstanceInfo())
+    if not db.reals or _issecretvalue(mapID) or not Route.DropsReals(mapID) then return end
+    local d = CharData()
+    if type(d.reals) ~= "table" then d.reals = {} end
+    local now = time()
+    for id, resetAt in pairs(d.reals) do
+        if resetAt <= now then d.reals[id] = nil end
+    end
+    if d.reals[encounterID] then return end
+    d.reals[encounterID] = NextDailyReset()
+    local cur, have = CurrencyInfo(REAL), Wallet(REAL)
+    if cur.cap > 0 and have >= cur.cap then return end
+    local boss = not _issecretvalue(encounterName) and type(encounterName) == "string" and encounterName or ""
+    Present(cur.icon, "Loot the boss", FT.gold, boss, FT.cream, ("%s · %d / %d"):format(cur.name, have, cur.cap),
+        db.realsSound and SOUNDKIT and SOUNDKIT.TELL_MESSAGE, 60)
+    banner.itemID, banner.realsAt = nil, have
 end
 
 -- ============================================================
@@ -1652,10 +1702,12 @@ function BR:OnBags()
 end
 
 function BR:OnWallet()
+    if banner and banner:IsShown() and banner.realsAt and Wallet(REAL) > banner.realsAt then banner:Hide() end
     if win and win:IsShown() then Render() end
 end
 
 function BR:OnZone()
+    wipe(npcSecret)
     BR.UpdateReminder()
 end
 
@@ -1673,6 +1725,8 @@ function BR:Activate()
     self:RegisterEvent("ZONE_CHANGED_NEW_AREA", "OnZone")
     self:RegisterEvent("LOOT_READY", "OnLootReady")
     self:RegisterEvent("START_LOOT_ROLL", "OnLootRoll")
+    self:RegisterEvent("ENCOUNTER_END", "OnBossKill")
+    self:RegisterEvent("BOSS_KILL", "OnBossKill")
     self:RegisterEvent("MERCHANT_SHOW", "OnMerchant")
     self:RegisterEvent("MERCHANT_UPDATE", "OnMerchant")
     self:RegisterEvent("ITEM_DATA_LOAD_RESULT", "OnDataLoaded")
@@ -1700,6 +1754,12 @@ function BR.PrintStatus()
     end
     local name, kind, _, _, _, _, _, mapID = GetInstanceInfo()
     print(("  here: %s, %s, map %s"):format(tostring(name), tostring(kind), tostring(mapID)))
+    local killed = 0
+    for _, resetAt in pairs(type(d.reals) == "table" and d.reals or {}) do
+        if resetAt > time() then killed = killed + 1 end
+    end
+    print(("  reals: %d / %d, %d bosses killed for one today, %s"):format(Wallet(REAL), CurrencyInfo(REAL).cap,
+        killed, not _issecretvalue(mapID) and Route.DropsReals(mapID) and "bosses here drop one" or "none here"))
     local learned, shipped = 0, 0
     for _ in pairs(Prices()) do learned = learned + 1 end
     for _ in pairs(SP.BisRouteData.prices) do shipped = shipped + 1 end

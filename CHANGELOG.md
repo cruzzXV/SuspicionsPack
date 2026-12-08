@@ -4,6 +4,43 @@
 
 ---
 
+## 2026-12-08 — BiS Route : erreur à l'ouverture de la fenêtre dans un donjon
+
+Erreur rapportée par Cruzz (9x « attempt to compare local 'text' (a secret string value…) », `NpcName`, PNJ 9030
+Ok'thor the Breaker, à `/spack bis`). Présente depuis 2.17.0.
+- **Cause** : le nom d'un PNJ vient de `C_TooltipInfo.GetHyperlink` ; en instance son texte est secret, et le code
+  le comparait à `""` avant de tester `_issecretvalue`. Dans la suite, un secret est une table (`type()` = `"table"`),
+  la comparaison n'était jamais atteinte.
+- **`BisRoute.lua`** : garde d'abord. Un nom secret donne le nom anglais de wowsims et n'est pas gardé en cache :
+  redemandé au prochain changement de zone (`OnZone` vide `npcSecret`), d'où le nom français hors du donjon.
+  Même ordre corrigé dans `NextDailyReset` (`left == nil` avant la garde, code des réals pas encore publié).
+- **Tests** : 345 (+12) : nom secret, nom vide, PNJ inconnu, nouvel essai après changement de zone, et un test sur
+  la source qui refuse toute ligne comparant une valeur avant son `_issecretvalue`. 87 mutations rouges (7 neuves,
+  dont la ligne d'origine), témoin vert, autres suites identiques.
+  Leçon ajoutée (`tasks/lessons.md`). `BisRoute.lua` copié dans `_forever_` ; `/reload` suffit.
+
+---
+
+## 2026-12-08 — BiS Route : rappel de ramasser le réal d'un boss
+
+Demande de Cruzz (« add a reminder that tells u to loot boss for réal, once per day per boss kill »).
+- **La règle** (note du Dungeon Journal sur le réal) : chaque boss des donjons à partir de Blackrock Depths en
+  donne un par jour. `Route.DropsReals(mapID)` : donjon de niveau ≥ 48 dans les données (BRD, BRS, Hache-tripes,
+  Stratholme, Scholomance et les trois donjons Forever de niveau 48 à 60), jamais un raid.
+- **`BisRoute.lua`** : `ENCOUNTER_END` (réussite, 1 ou `true`) et `BOSS_KILL` (payloads lus dans la doc d'API de
+  Forever, pas de journal de combat) ; le premier entendu compte, l'autre retombe sur la note du jour. Notes par
+  personnage (`bisRoute.reals[encounterID]` = heure du prochain reset quotidien, `C_DateAndTime`, sinon
+  `GetQuestResetTime`, sinon 24 h) ; les notes échues sont effacées. Rien au plafond (165). Bannière du butin
+  réutilisée (« Loot the boss », nom du boss, réals / plafond) une minute, retirée quand un réal arrive ; une
+  bannière de pièce n'est jamais retirée par un réal. Valeurs secrètes : boss, issue ou carte secrets, rien ;
+  nom secret, bannière sans nom. `ShowBanner` passe par `Present`, commun aux deux.
+- Réglages « Loot the real » et son « With a sound » (`reals`, `realsSound`, activés ; le module reste éteint par
+  défaut) ; `/spack bis status` donne les réals, les boss notés du jour et si ceux d'ici en donnent.
+- Tests 333 verts (+60), 80 mutations rouges (26 neuves), témoin vert, autres suites identiques ; quatre fichiers
+  copiés dans `_forever_` (identiques à HEAD avant) ; `/reload` suffit, aucun fichier neuf.
+
+---
+
 ## 2026-12-07 — 2.18.0
 
 Release (« Oui, 2.18.0 ») des liens Wowhead dans BiS Route. Mineure : une fonction neuve. Version dans les

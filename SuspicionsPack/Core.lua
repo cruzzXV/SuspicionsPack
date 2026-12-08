@@ -686,6 +686,8 @@ local DEFAULTS = {
             alert        = true,   -- a banner when a piece drops
             alertSound   = true,
             alternatives = true,   -- the same, calmer, for an item that beats what you wear
+            reals        = true,   -- a banner to loot a boss's real, once a day per boss
+            realsSound   = true,
         },
         -- 3D models in place of the flat portraits. Off by default: models
         -- cost GPU, and it reshapes every unit frame the moment it turns on.

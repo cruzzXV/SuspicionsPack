@@ -155,6 +155,16 @@ function Route.Level(stop)
     return inst.level or 0
 end
 
+-- Each boss drops a Tarnished Undermine Real once a day, in the dungeons from Blackrock Depths' level
+-- up (the Dungeon Journal's note on the real). Raids are not dungeons.
+local REALS_FROM = 48
+function Route.DropsReals(mapID)
+    for _, inst in pairs(Data().instances) do
+        if inst.map == mapID then return not inst.raid and (inst.level or 0) >= REALS_FROM end
+    end
+    return false
+end
+
 local function LfgOrder(stop)
     if stop.wing and stop.wing > 0 then return stop.wing end
     local inst = stop.zone and Data().instances[stop.zone]
