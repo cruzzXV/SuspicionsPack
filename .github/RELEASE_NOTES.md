@@ -1,3 +1,7 @@
 ## New
 
-- WoW: Forever: BiS Route: Wowhead gear planner links can be imported too. Wowhead links do not give spec used: pick it when you paste one.
+- WoW: Forever: BiS Route reminds you to loot each boss's daily Tarnished Undermine Real.
+
+## Fixes
+
+- WoW: Forever: BiS Route opens in dungeons without errors.

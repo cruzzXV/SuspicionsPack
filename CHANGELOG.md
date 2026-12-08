@@ -4,6 +4,14 @@
 
 ---
 
+## 2026-12-08 — 2.19.0
+
+Release (« ok ça marche release ») du rappel des réals et de la correction de l'erreur en donjon. Mineure : une
+fonction neuve. Version dans les trois .toc et `SP.VERSION`, entrée `SP.Changelog["2.19.0"]` (texte montré à Cruzz
+avant le tag), `.github/RELEASE_NOTES.md`. Le code est dans le commit précédent.
+
+---
+
 ## 2026-12-08 — BiS Route : erreur à l'ouverture de la fenêtre dans un donjon
 
 Erreur rapportée par Cruzz (9x « attempt to compare local 'text' (a secret string value…) », `NpcName`, PNJ 9030
