@@ -11,7 +11,7 @@ local Perf = NS.Perf
 SP.Perf = Perf
 Perf.InstrumentAce(SP, "Core")
 local hooksecurefunc = Perf.HookFunc("Core")
-SP.VERSION = "2.19.0"
+SP.VERSION = "2.20.0"
 SP.DEBUG   = false   -- set true in-game with: /run SuspicionsPack.DEBUG = true
 
 --- Conditional debug print. Usage: SP:Debug("AutoBuy", "price=", total)
@@ -1575,6 +1575,16 @@ SP.Changelog = {
     -- Write these for someone opening the window to see what changed, not for
     -- someone reading the diff. What the player gets, in their words; the why
     -- belongs in CHANGELOG.md. Avoid "--" in the text: it shows up literally.
+    ["2.20.0"] = {
+        { type = "new", text = "WoW: Forever: BiS Route shows your list on a character sheet with a 3D preview, and how much each piece adds." },
+        { type = "new", text = "WoW: Forever: BiS Route marks list pieces at vendors, in quest rewards and on your character sheet." },
+        { type = "new", text = "WoW: Forever: BiS Route shows drop chances from Icy Veins." },
+        { type = "new", text = "WoW: Forever: in dungeons, BiS Route lists the bosses to kill and says when one did not drop your piece." },
+        { type = "new", text = "WoW: Forever: BiS Route: click a piece to pick another one." },
+        { type = "new", text = "WoW: Forever: BiS Route copies your gear and list for wowsims' Batch tab, and updates a list from a link." },
+        { type = "new", text = "WoW: Forever: BiS Route shows raid lockouts and auction house prices." },
+        { type = "change", text = "WoW: Forever: BiS Route has a new look, and no more steps." },
+    },
     ["2.19.0"] = {
         { type = "new", text = "WoW: Forever: BiS Route reminds you to loot each boss's daily Tarnished Undermine Real." },
         { type = "fix", text = "WoW: Forever: BiS Route opens in dungeons without errors." },

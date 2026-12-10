@@ -4,6 +4,16 @@
 
 ---
 
+## 2026-12-10 — 2.20.0
+
+Release (« push et commit la version ») de tout le travail sur BiS Route depuis la 2.19.0 : fiche perso et modèle 3D,
+gains en EP, marques en jeu, taux de drop, tracker par boss, verrous, HV, pièce modifiable, Batch de wowsims, nouvelle
+fenêtre, « Not dropped ». Mineure : fonctions neuves. Version dans les trois .toc et `SP.VERSION`, entrée
+`SP.Changelog["2.20.0"]`, `.github/RELEASE_NOTES.md`. Le code est dans le commit précédent. `Marks.lua` est un fichier
+neuf : redémarrage du client après la mise à jour.
+
+---
+
 ## 2026-12-10 — BiS Route : « Not dropped » au lieu de la bannière du boss
 
 Demande de Cruzz : plus de fenêtre d'objet à la mort d'un boss, une petite animation quand la pièce n'est pas tombée.
