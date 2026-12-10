@@ -681,13 +681,16 @@ local DEFAULTS = {
         -- The lists are per character (char below), vendor prices account-wide.
         bisRoute = {
             enabled      = false,
-            remind       = true,   -- the pieces of a dungeon of the route, on entering it
-            tooltip      = true,   -- the piece's step in item tooltips
+            remind       = true,   -- in a dungeon, its bosses that drop a piece, ticked as they die
+            tooltip      = true,   -- where a piece of the list comes from, in item tooltips
             alert        = true,   -- a banner when a piece drops
             alertSound   = true,
             alternatives = true,   -- the same, calmer, for an item that beats what you wear
             reals        = true,   -- a banner to loot a boss's real, once a day per boss
             realsSound   = true,
+            marksMerchant = true,  -- a piece of the list framed on a vendor's window
+            marksQuests   = true,  -- the BiS (else best) quest reward marked
+            marksSheet    = true,  -- each character sheet slot: worn, still to get, better in the bags
         },
         -- 3D models in place of the flat portraits. Off by default: models
         -- cost GPU, and it reshapes every unit frame the moment it turns on.
@@ -1549,9 +1552,10 @@ function SP:ToggleGUI(input)
         else SP.MacroActionBar.OpenPage() end
         return
     end
-    if arg == "bis" or arg == "bis status" then
+    if arg == "bis" or arg == "bis status" or arg == "bis banner" then
         if not SP.BisRoute then print("SuspicionsPack: BiS Route is only on WoW: Forever.")
         elseif arg == "bis" then SP.BisRoute.Toggle()
+        elseif arg == "bis banner" then SP.BisRoute.ShowBanners()
         else SP.BisRoute.PrintStatus() end
         return
     end

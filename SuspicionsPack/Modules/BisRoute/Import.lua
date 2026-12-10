@@ -1,5 +1,5 @@
--- SuspicionsPack — BiS Route: reading a wowsims or Wowhead gear planner link (WoW: Forever only,
--- see the .toc gate)
+-- SuspicionsPack — BiS Route: reading a wowsims or Wowhead gear planner link, and writing the text
+-- wowsims' imports read (WoW: Forever only, see the .toc gate)
 --
 -- A wowsims.com/forever page keeps the whole sim in its address, after the "#":
 -- base64url( zlib( protobuf IndividualSimSettings ) ). Of that, the list needs the player
@@ -455,4 +455,69 @@ function Import.Message(why, detail)
     local text = Import.MESSAGES[why] or Import.MESSAGES.cut
     if why == "other" or why == "whother" then return text:format(detail or "?") end
     return text
+end
+
+-- ============================================================
+-- Writing for wowsims: its JSON import and its Batch tab
+-- ============================================================
+-- The Batch tab sims every mix of the items it is given against the gear the sim wears. On the page a
+-- list was made on, that gear is the list itself: the character's own gear goes in first.
+
+-- An ItemSpec as wowsims' JSON reads it (proto/common.proto: id 1, random_suffix 2, enchant 3),
+-- fields at 0 left out. No item: "{}", an empty slot.
+local function SpecJSON(spec)
+    if not spec or (spec.id or 0) <= 0 then return "{}" end
+    local out = { ('"id":%d'):format(spec.id) }
+    if (spec.enchant or 0) ~= 0 then out[#out + 1] = ('"enchant":%d'):format(spec.enchant) end
+    if (spec.suffix or 0) ~= 0 then out[#out + 1] = ('"random_suffix":%d'):format(spec.suffix) end
+    return "{" .. table.concat(out, ",") .. "}"
+end
+
+-- An item link's id, enchant and random suffix ("item:id:enchant:gem1:gem2:gem3:gem4:suffix:..."), read as
+-- WowSimsExporter reads them; or nil. Only the "item:" part is split: the colour code newer clients put
+-- before it ("|cnIQ4:") would shift every field. Never a secret value: the caller checks first.
+function Import.ItemSpecOfLink(link)
+    if type(link) ~= "string" then return nil end
+    local body = link:match("item:([%-%d:]*)")
+    if not body then return nil end
+    local fields, n = {}, 0
+    for v in (body .. ":"):gmatch("([^:]*):") do
+        n = n + 1
+        fields[n] = tonumber(v)
+    end
+    local id = fields[1]
+    if not id or id <= 0 then return nil end
+    return { id = id, enchant = fields[2] or 0, suffix = fields[7] or 0 }
+end
+
+-- wowsims' Import > JSON text for the gear worn: `specs` = the 17 slots, a spec or false. A JSON import
+-- holding only the equipment changes only the gear; talents, rotation and race stay as they are.
+function Import.GearJSON(specs)
+    local items = {}
+    for slot = 1, Import.SLOTS do items[slot] = SpecJSON(specs[slot]) end
+    return '{"player":{"equipment":{"items":[' .. table.concat(items, ",") .. ']}}}'
+end
+
+-- The Batch tab's Import From Bags text: the list's pieces the character does not wear, and how many;
+-- nil and 0 when every piece is worn. `worn` = the item worn in each of the 17 slots. Worn copies count
+-- by item, so rings or trinkets worn the other way round, or a ring the list has twice, come out right.
+function Import.BatchJSON(list, worn)
+    local left = {}
+    for slot = 1, Import.SLOTS do
+        local id = worn and worn[slot]
+        if id then left[id] = (left[id] or 0) + 1 end
+    end
+    local items = {}
+    for slot = 1, Import.SLOTS do
+        local spec = list.items[slot]
+        if spec and (spec.id or 0) > 0 then
+            if (left[spec.id] or 0) > 0 then
+                left[spec.id] = left[spec.id] - 1
+            else
+                items[#items + 1] = SpecJSON(spec)
+            end
+        end
+    end
+    if #items == 0 then return nil, 0 end
+    return '{"items":[' .. table.concat(items, ",") .. ']}', #items
 end

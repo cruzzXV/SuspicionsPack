@@ -207,6 +207,52 @@ end
 -- close button in the frame's top right corner, which calls `onClose`. The
 -- background is stretched once over the frame from `bgLeft` in. Returns the
 -- frame's border, 20 levels above `frame`.
+function Skin.PlumberSidePanel(frame, sideW)
+    -- Plumber's six pieces on `frame`: a leather column from its left edge and a 40 wide bronze edge
+    -- centred on x = `sideW`, each in three rows, the middle row stretching. The edge's shadow falls
+    -- on the background. The settings window's side panel, and BiS Route's gear column.
+    local P = Skin.PLUMBER
+    local function Piece(x1, x2, y1, y2)
+        return Skin.PlumberRect(frame:CreateTexture(nil, "BORDER"), P.SHEET, x1, x2, y1, y2)
+    end
+    local edgeTop = Piece(280, 360, 176, 240)
+    edgeTop:SetSize(40, 32)
+    edgeTop:SetPoint("TOP", frame, "TOPLEFT", sideW, 0)
+    local edgeBottom = Piece(280, 360, 832, 896)
+    edgeBottom:SetSize(40, 32)
+    edgeBottom:SetPoint("BOTTOM", frame, "BOTTOMLEFT", sideW, 0)
+    local edgeMid = Piece(280, 360, 240, 832)
+    edgeMid:SetPoint("TOPLEFT", edgeTop, "BOTTOMLEFT")
+    edgeMid:SetPoint("BOTTOMRIGHT", edgeBottom, "TOPRIGHT")
+    local colTop = Piece(0, 280, 176, 240)
+    colTop:SetPoint("TOPLEFT", frame, "TOPLEFT")
+    colTop:SetPoint("BOTTOMRIGHT", edgeTop, "BOTTOMLEFT")
+    local colBottom = Piece(0, 280, 832, 896)
+    colBottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT")
+    colBottom:SetPoint("TOPRIGHT", edgeBottom, "TOPLEFT")
+    local colMid = Piece(0, 280, 240, 832)
+    colMid:SetPoint("TOPLEFT", colTop, "BOTTOMLEFT")
+    colMid:SetPoint("BOTTOMRIGHT", colBottom, "TOPRIGHT")
+end
+
+-- The side panel's bronze edge alone, its line centred on x = `sideW` and its shadow falling right:
+-- the right part of its pieces (the sheet's line is at x 318-324, the panel's leather left of it).
+function Skin.PlumberEdge(frame, sideW)
+    local P = Skin.PLUMBER
+    local function Piece(y1, y2)
+        return Skin.PlumberRect(frame:CreateTexture(nil, "BORDER"), P.SHEET, 316, 360, y1, y2)
+    end
+    local top = Piece(176, 240)
+    top:SetSize(22, 32)
+    top:SetPoint("TOPLEFT", frame, "TOPLEFT", sideW - 2, 0)
+    local bottom = Piece(832, 896)
+    bottom:SetSize(22, 32)
+    bottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT", sideW - 2, 0)
+    local mid = Piece(240, 832)
+    mid:SetPoint("TOPLEFT", top, "BOTTOMLEFT")
+    mid:SetPoint("BOTTOMRIGHT", bottom, "TOPRIGHT")
+end
+
 function Skin.PlumberFrame(frame, bgLeft, onClose)
     local P = Skin.PLUMBER
 

@@ -4,6 +4,277 @@
 
 ---
 
+## 2026-12-10 — BiS Route : « Not dropped » au lieu de la bannière du boss
+
+Demande de Cruzz : plus de fenêtre d'objet à la mort d'un boss, une petite animation quand la pièce n'est pas tombée.
+- `BisRoute.lua` : la bannière « Boss down » est retirée. La mort d'un boss note ses pièces de la liste (`NoDrop.Expect`) ;
+  à l'ouverture de son butin (`LOOT_READY`), aucune d'elles dedans → un petit toast sous la place de la bannière :
+  « Not dropped » et le nom de la pièce, l'icône qui passe au gris sous la croix rouge `common-icon-redx` (vue sur
+  wago.tools, build Forever), qui tombe dessus puis secoue l'icône, 3 s, fondu. Silencieux. Une pièce dedans ou jouée
+  aux dés (`START_LOOT_ROLL`) : la bannière « BiS in the loot » comme avant, pas de toast.
+- Le butin d'un autre (trash) ne compte pas : source lue par `GetLootSourceInfo` (absente de la doc de Forever, gardée
+  derrière un test d'existence et le secret) ; sans elle, la première fenêtre après le kill. Oublié après 5 min, à la mort
+  suivante, ou si un objet du butin est secret.
+- Le réal du jour reste rappelé à la mort (bannière « Loot the boss »), seul.
+- Réglage « Alert when a piece drops » : la description dit le toast, qui en dépend. `/spack bis banner` le montre en dernier.
+Tests : 766 verts ; 18 mutations attrapées, témoin survivant ; `--forever` 181, `--profiler` 78, défaut 215. Copié dans
+`_forever_` (`/reload`).
+
+## 2026-12-10 — BiS Route : la barre en curseur des réglages
+
+Demande de Cruzz (capture) : améliorer la barre de la colonne Gear. Elle reprend les pièces des curseurs des réglages
+(`MinimalSliderTemplate` de Forever) : la rainure `Minimal_SliderBar_Left` / `_Minimal_SliderBar_Middle` /
+`Minimal_SliderBar_Right` (17 de haut ; creux noir de 9 rangs à partir du 5e, filet bronze, bouts arrondis, lus dans
+`minimalsliderbarc60.blp` via wago.tools), l'or en dégradé dans le creux (7 de haut, 5 du bord), et le losange bronze
+`Minimal_SliderBar_Button` là où l'or s'arrête. Liseré plat et encoches retirés.
+Tests : 743 verts ; 8 mutations attrapées, témoin survivant ; `--forever` 181, défaut 215. Copié dans `_forever_`.
+
+## 2026-12-10 — BiS Route : le cuir des réglages sous la liste
+
+Demande de Cruzz : le même fond que le reste du GUI à droite. La pierre du jeu est retirée : sous la liste, seul le cuir
+de Plumber (`SettingsPanelBackground.jpg`), étiré comme dans la fenêtre des réglages, depuis 8 px avant le bord du
+panneau latéral (`Skin.PlumberFrame(win, SIDE_W - 8)`, comme `Shell.lua`), donc à la même échelle. Sans art de classe
+ni de race, la colonne de gauche prend ce cuir aussi. Le faux client revient à son état d'avant (la mosaïque n'y est plus
+lue). Tests : 742 verts ; 3 mutations attrapées, témoin survivant ; `--forever` 181, défaut 215. Copié dans `_forever_`.
+
+## 2026-12-10 — BiS Route : les lieux en sections, comme les réglages
+
+Demande de Cruzz (capture de la page Interrupt alert) : s'inspirer des réglages pour les séparateurs.
+- **`BisRoute.lua`** : un lieu n'est plus une boîte noire. Comme une section des réglages sur Forever (`Layout.lua`) :
+  son nom en couleur de titre sur la ligne bronze de Plumber qui part d'un losange (`Skin.PlumberHeader`), le nombre de
+  pièces au bout de la ligne, le type de lieu dessous. Entre deux pièces, ou entre la barre de monnaie et la première, le
+  filet des réglages (1 px, or sombre 0.36/0.30/0.03 à 50 %), depuis l'icône. Lignes de 24 au lieu de 22.
+- Tests : 742 verts ; 8 mutations attrapées, témoin survivant ; `--forever` 181, défaut 215. Copié dans `_forever_`.
+
+## 2026-12-10 — BiS Route : la pierre des fenêtres du jeu sous la liste
+
+Demande de Cruzz : un autre fond à droite, « un peu sobre ». Le décor en miroir est retiré ; l'art des talents de
+Forever (`talent-background-<classe>`, 2046 × 1177) écarté, trop chargé.
+- **`BisRoute.lua`** : sous la liste, `Interface\FrameGeneral\UI-Background-Rock` en mosaïque, la pierre brun sombre que
+  Forever pose lui-même dans ses fenêtres (`ButtonFrameBaseTemplate`, `DefaultPanelTemplate`), en pleine lumière. Sous la
+  colonne de gauche, le décor du salon d'essayage seul, recadré à la colonne (`DOLL.Ground(tex)`, une texture).
+- **`tests/wowstub.lua`** : le faux client garde le mode de répétition de `SetTexture` et `SetHorizTile` / `SetVertTile`.
+- Tests : 739 verts ; 9 mutations attrapées, témoin survivant ; toutes les suites vertes. Copié dans `_forever_`.
+
+## 2026-12-10 — BiS Route : décor sous toute la fenêtre, modèle non coupé, barre et interrupteur BiS / Now
+
+Retour de Cruzz (capture) : le fond à droite ne se voit pas, le personnage est coupé par son cadre, la barre et les
+boutons BiS / Now à améliorer.
+- **Fond** : l'art des stats (`UI-Character-Info-<CLASSE>-BG`, 197 × 355 d'après wago.tools) est un panneau presque
+  noir à l'emblème à peine visible : retiré. `DOLL.Grounds(frame, split, dim)` pose désormais le décor du salon
+  d'essayage (478 × 500 pour le chaman) sous toute la fenêtre : à la hauteur de la fenêtre, centré sur la colonne de
+  gauche, puis il continue sous la liste et se reflète en miroir à son bout, pour que la scène ne s'interrompe pas.
+  Pleine lumière à gauche, assombri de moitié sous la liste. Une texture par tronçon.
+- **Modèle** : toute la largeur de la colonne (300 au lieu de 196) ; les cases restent au-dessus. Le personnage et ses
+  armes ne sont plus coupés sur les côtés.
+- **BiS / Now** : deux moitiés d'une même boîte bronze de Plumber (celle du menu des listes), séparées d'un filet ; la
+  moitié choisie éclairée d'un dégradé ambré, texte or. Retour de Cruzz (« le fond du bouton remplit pas tout ») :
+  chaque moitié va jusqu'au liseré, à 1 px du bord (lu dans l'art : `ExpansionBorder_TWW.tga`, x 512-768, y 320-576),
+  ses coins extérieurs taillés d'un pixel comme ceux du liseré ; le filet du milieu sur toute la hauteur. 740 tests.
+- **Barre** : 8 de haut au lieu de 4, liseré bronze, remplissage or en dégradé avec un reflet en haut, une encoche entre
+  chaque pièce. Ligne d'EP descendue de 6.
+- Tests : 738 verts ; 15 mutations attrapées, témoin survivant ; `--forever` 181, défaut 215, 165 fichiers analysés.
+  Copié dans `_forever_`.
+
+## 2026-12-10 — BiS Route : fond de classe sur toute la fenêtre
+
+Demande de Cruzz (capture) : le fond du chaman doit couvrir toute la colonne de gauche, et un fond à droite aussi.
+- **`BisRoute.lua`** : `DOLL.Backdrop` devient `DOLL.Grounds(left, right)`. À gauche, l'art du salon d'essayage de la
+  classe (sinon celui de la race) sur toute la colonne, 324 × 580, au lieu du seul cadre du modèle (cadre et teinte retirés).
+  À droite, l'art de classe de la colonne des stats de la fiche perso (`UI-Character-Info-<CLASSE>-BG`, posé par
+  `CharacterFrame.lua` de Forever), assombri de moitié car le texte passe dessus. Chacun recadré au centre à la forme de sa
+  colonne. Sans art, le cuir de Plumber, désormais sous toute la fenêtre. Un dégradé sombre sous le titre et la ligne d'EP.
+- **`Skin.lua`** : `Skin.PlumberEdge(frame, sideW)` : le seul liseré bronze du panneau latéral (sans la colonne de cuir),
+  son ombre vers la droite. Le panneau latéral des réglages ne change pas.
+- Tests : 731 verts ; 10 mutations attrapées sur les fonds et le liseré, témoin survivant ; `--forever` 181, défaut 215,
+  165 fichiers analysés. Copié dans `_forever_`.
+
+## 2026-12-10 — BiS Route : textes retirés ou raccourcis
+
+Demande de Cruzz : retirer « Per kill, from Icy Veins' database… » et en général les textes inutiles du module
+(« très ai slopesque »).
+- **`BisRoute.lua`** : retirés : la source et « before rolls » des taux, « about 1 run in N » (`Route.RunsFor`
+  supprimé), l'aide « Click: … » répétée dans chaque infobulle (le pied de fenêtre la garde), « Drag to turn », les
+  infobulles des boutons BiS / Now, la ligne « N slots not ranked », « (Auctionator) », le toast « Press Enter… »,
+  « every piece is yours », « as it shows… », « until <BiS> » de la bannière d'alternative. Raccourcis : ligne EP
+  (« 1100 EP · BiS 1359 »), gain (« +45 EP »), carte (« 44% a run »), sources (« · 75 <monnaie> », « · price not read
+  yet »), tracker (« Not ticked automatically », « Trash drop », « Killed »), aides d'import et du choix d'objet,
+  liste finie (« List complete », « Since 10 December »).
+- **`Marks.lua`** : « In your bags: X (BiS) ».
+- **Page de réglages** : descriptions d'une ligne, « Good to know » réduit à l'import, au sim et aux crédits
+  (wowsims, Icy Veins).
+- Tests mis à jour : 726 verts (−6 `RunsFor`, −2 textes retirés) ; `--forever` 181, défaut 215. Copié dans `_forever_`.
+
+## 2026-12-10 — BiS Route : gain en EP par pièce, colonne en fiche perso avec modèle 3D, verrous, HV, taux affichés
+
+Suite du plan « tout ça », une fois les changements de l'autre session essayés en jeu.
+- **`Route.lua`** : `Route.Gains(list, ctx)` : pour chaque pièce, son EP, celui du porté et le gain (anneaux et
+  bijoux croisés si le porté est de l'autre côté), totaux porté / liste, emplacements non classables, les 3 plus
+  gros gains.
+- **`BisRoute.lua`**, fenêtre (800 → 880 px) :
+  - Colonne gauche en fiche perso (disposition A de la maquette) : cases de 38 px placées comme celles de
+    Blizzard, trou à la place de la chemise et du tabard, armes en ligne sous le modèle. Bordure à la couleur de
+    qualité : l'anneau du jeu (`auctionhouse-itemicon-border-white`) tracé à 48 px autour de la case de 38, l'icône,
+    son fond et la lumière du survol découpés en rond (`TempPortraitAlphaMask`, comme
+    `CircularGiantItemButtonTemplate`), anneau sourd sur une case vide ; coche / losange, gain côté intérieur (`+45`, or pour les
+    3 plus gros, `?` gris si les poids ne classent pas), case vide avec l'art du jeu (`GetInventorySlotInfo`).
+    Un clic ouvre le menu de la pièce et amène sa ligne dans la liste, qui clignote.
+  - En tête de colonne : « X EP now · Y with the list », `+N%` en or, et ce que les poids ne classent pas.
+  - Au centre, un `DressUpModel` : le joueur, déshabillé, puis chaque pièce essayée par lien (enchantement et
+    suffixe) ; armes dans leur main ; rhabillé seulement si la liste change. Tourne au glisser ; boutons
+    BiS / Now.
+  - En-tête : icône de la spé (un sort type par spé wowsims, Forever n'a pas de spé) sinon de la classe, nom de
+    la liste à la couleur de la classe.
+  - Taux de drop affichés : ligne d'une pièce (« Willey · 17% », « 6 bosses · 5% a run »), infobulles
+    (« 17.3% per kill: about 1 run in 6 (Icy Veins, before rolls) »), carte d'un donjon (« ~X% a run for a
+    piece »), tracker (le % à côté de chaque pièce, exact dans l'infobulle).
+  - Verrous de raid : `RequestRaidInfo` à l'ouverture et à chaque zone, `UPDATE_INSTANCE_INFO` lu (secret
+    d'abord) ; la carte d'un raid verrouillé dit « saved until jeudi 09:00 · 3/10 bosses » et passe en retrait.
+  - HV : pour une pièce liée quand équipée, « AH 45g » sur sa ligne et dans l'infobulle (prix d'Auctionator), et
+    « Search the auction house » dans son menu quand l'HV est ouvert (Auctionator, sinon le nom dans la barre de
+    recherche de Blizzard, Entrée au joueur).
+  - Bannières : entrée en fondu + glissé, sortie en fondu ; une BiS et la liste finie ont le halo et l'éclat du
+    toast de butin. OnUpdate seulement pendant le mouvement, passé par `SP.Perf`.
+  - « List complete » : vue quand les manquantes passent à 0 en jeu (jamais au login ni au changement de liste),
+    bannière avec son, `completedAt` gardé, la fenêtre dit depuis quand.
+  - 200 locales max au bloc principal (Lua 5.1) : aides neuves regroupées dans `AH`, `Chance`, `DOLL`.
+- Fond de la fenêtre : le panneau latéral de Plumber (colonne de cuir, bord de bronze) sous la colonne de
+  l'équipement, comme la fenêtre des réglages ; le menu des listes, Import, la colonne des endroits et la ligne
+  d'aide passent à droite du bord. Derrière le modèle : le fond de cabine d'essayage de la classe du joueur
+  (`dressingroom-background-<classe>`) si le client l'a, sinon celui de la race, découpé comme la fiche perso de
+  Forever ; le milieu de l'image, à la forme de la scène.
+- **`Skin.lua`** : `Skin.PlumberSidePanel(frame, sideW)`, sorti de `Shell.lua` (la fenêtre des réglages l'appelle).
+- **`Core.lua`** : `/spack bis banner` montre les trois bannières à la suite.
+- **Page de réglages** : notes sur les taux (Icy Veins, par kill, avant les jets, rien pour les boss de raid) et
+  sur l'HV et les verrous.
+- Tests : 734 verts (617 → +117), et la fenêtre des réglages vérifie son panneau latéral (`--forever` : 181). Mutations : 39, toutes rouges, témoin vert ; 3 tests resserrés. Autres suites
+  vertes (`--syntax` : limite du faux lupa, les 165 fichiers passent `loadstring` sous LuaJIT).
+- Copié dans `_forever_`.
+
+## 2026-12-10 — BiS Route : taux de drop (Icy Veins) et marques dans les fenêtres du jeu
+
+Demande de Cruzz : « tout ça » dans la liste d'idées pour BiS Route. Plan validé (plan mode). Cette entrée couvre
+ce qui ne touche pas au travail de l'autre session : les taux de drop dans les données et les marques en jeu. Le
+reste du plan (EP par pièce, colonne en fiche perso + 3D, en-tête, bannières, verrous, HV, taux affichés) attend
+l'essai en jeu de ses changements.
+- **Taux de drop** : relevés sur la base Forever d'Icy Veins (navigateur intégré, une page par PNJ, 416 PNJ,
+  1 435 paires objet/PNJ) dans `tests/icyveins_drops.json` (local). Les boss de raid n'y ont pas de colonne de
+  chance : aucun taux pour eux.
+  - `tests/gen_bis_sources.js` (local) : `--chances <fichier>|none`, par défaut le JSON s'il est là ; seules les
+    paires dont l'objet est une drop connue du PNJ sont gardées, un % hors (0, 100] fait échouer. Témoin : le
+    générateur inchangé, puis `--chances none`, redonnent `Data.lua` à l'octet près.
+  - **`Data.lua`** (régénéré) : bloc `chances` (1 228 objets) et crédit Icy Veins dans l'en-tête.
+  - **`Route.lua`** : `Route.Chances(itemID)`, `Route.Chance(itemID, npc)`, `Route.RunChance(pcts)`
+    (1 − Π(1 − p)), `Route.RunsFor(pct)` (« 1 run sur N »), cache vidé par `ClearCache`. Pas encore affichés.
+- **`Modules/BisRoute/Marks.lua`** (nouveau, garde camelot dans le .toc) :
+  - Marchand : pièce de la liste pas encore à toi encadrée d'or, coche si tu peux la payer, sinon ce qui manque en
+    rouge (`-20` + icône de la monnaie, un jeton, ou `-71g`) dans le coin bas-droit de l'icône (haut-gauche :
+    niveau d'EllesmereUI ; sous le nom : prix de Plumber). Infobulle : « You need 20 more … ». Pages et rachats
+    gérés ; tuiles et liste d'EllesmereUI par `RegisterMerchantItemCallback`.
+  - Récompenses de quête : la BiS cochée ; sans BiS, la meilleure alternative avec `+N` (EP gagnés). Fenêtre de
+    Blizzard (`QuestInfo_Display`, lien du journal en mode journal, comme son propre clic) et de DialogueUI
+    (`FormatRewards`, ID ou lien de la quête) ; lignes BiS dans les infobulles de DialogueUI
+    (`AddItemTooltipProcessorExternal`).
+  - Fiche perso : coche (pièce portée, anneaux/bijoux des deux côtés), losange (pas encore), flèche verte du jeu
+    (`bags-greenarrow`) quand les sacs ont mieux : la pièce elle-même ou une alternative (anneau : remplace le plus
+    faible). Coin extérieur (EllesmereUI écrit côté intérieur). Infobulle « In your bags: …, +N EP ». Sacs relus à
+    l'ouverture de la fiche et à chaque changement de sac, d'équipement, de monnaie ou d'argent.
+  - Rien d'écrit sur les boutons du jeu ou des addons : nos cadres enfants, l'état dans des tables à clés faibles.
+- **`BisRoute.lua`** : `ItemLines` (les lignes de l'infobulle, rendues aussi à DialogueUI), `BR.Shared` (ce que lit
+  `Marks.lua`), marques allumées/éteintes avec le module et redessinées à chaque `Rebuild`.
+- **`Core.lua`** : défauts `marksMerchant`, `marksQuests`, `marksSheet` (activés). **Page de réglages** : carte
+  « Marks » avec trois interrupteurs.
+- Tests : 617 verts (523 → +26 taux, +68 marques). Mutations : 8 sur les taux, 34 sur les marques, toutes rouges,
+  témoin vert ; 4 survivantes au premier lancer (prix pile, meilleure alternative en 2e, bouton caché, redessin au
+  `Rebuild`) : tests ajoutés. Autres suites vertes, `--orphans` : les 4 clés Datatexts connues.
+- Copié dans `_forever_` : **redémarrage complet du client** (fichier neuf), pas `/reload`.
+
+## 2026-12-10 — BiS Route : tracker de donjon par boss, plus d'étapes, pièce modifiable, retour du Batch
+
+Demande de Cruzz : la fenêtre du donjon garde sa place, retirer la logique d'étape (choix : plus de numéros ni
+d'ordre imposé), cliquer une pièce pour la changer, le tracker dit quel boss tuer et prévient quand il meurt, un
+moyen de ramener un Batch de wowsims. Plan validé ; construit sur le travail du 2026-12-09, non commité.
+- **`Route.lua`** : plus d'étapes ni de voyages. Les endroits se trient par type (achat/artisanat, donjons, raids,
+  quêtes, le reste), puis niveau ; un marchand garde toutes ses pièces (les moins chères d'abord, sans prix en tête)
+  avec leur coût par monnaie (`stop.cost`). `StopOf` remplace `StepOf`/`Next`. Neuf : `BossesIn` (les boss d'une
+  instance qui ont une pièce manquante, dans l'ordre du jeu, puis boss hors rencontre, quêtes, trash),
+  `NpcsOfEncounter`, `ZonesOfMap`, `Candidates` (les meilleures pièces d'un emplacement selon les poids de la
+  liste : classe, faction, maîtrises, une source pour ce personnage ; aucun classement pour les bijoux ni sans
+  poids), `SlotFits` (`INVTYPE_*` → emplacement).
+- **`Data.lua`** (régénéré, témoin à l'octet près d'abord) : `bosses` (PNJ → ordre dans l'instance, rencontres),
+  tiré de `DungeonEncounter` du build 1.60.1.71309 + une table à la main pour les rencontres à plusieurs PNJ (Ring
+  of Law…) ; `clusters` retiré. Générateur `tests/gen_bis_sources.js` mis à jour (local).
+- **`BisRoute.lua`** :
+  - Fenêtre : cartes sans numéro, NEXT, liseré ni « same trip » ; « N pieces to get », « In M places, N réals to
+    earn » ; un marchand montre sa barre (porte-monnaie / coût de ce qui manque, plafond) ; « No source for this
+    character » pour une pièce sans source.
+  - Clic sur une pièce (colonne ou endroit) : menu Blizzard avec jusqu'à 8 autres pièces classées par EP (survol =
+    infobulle et provenance), « Another item... » (Maj-clic d'un objet ou ID, refusé s'il ne va pas à
+    l'emplacement), retour à la pièce importée, retrait, Dungeon Journal, lien Wowhead. `list.imported` garde
+    l'original ; Maj-clic (chat) et Ctrl-clic (Wowhead) restent.
+  - Menu des listes : « Update from a link... » (dit ce qui change, anneaux et bijoux par paires ; garde le nom ;
+    remplace pièces, spé, poids ; efface les changements à la main).
+  - Tracker en donjon : garde sa place (`trackerPos`, profil) ; une ligne par boss, le prochain en or, les tués
+    cochés et grisés ; survol = pièces (un boss hors rencontre le dit : il ne se coche pas seul).
+  - Mort d'un boss : `ENCOUNTER_END` (réussite ; `encounterUnitStatus` lu, secret testé d'abord, pour Ring of Law)
+    ou `BOSS_KILL` (une seconde plus tard, doublon ignoré 10 s) ; bannière « Boss down » + « Loot: ... » + le réal
+    du jour s'il est dû (un seul gestionnaire avec le rappel des réals). Tués du passage dans `char.bisRoute.run` :
+    effacés à la réinitialisation annoncée (`INSTANCE_RESET_SUCCESS` via `CHAT_MSG_SYSTEM`), dans une autre
+    instance, ou après 4 h.
+  - Infobulle : « BiS · Spé » et l'endroit, sans étape. `hooksecurefunc` passe par `SP.Perf.HookFunc` (porte du
+    profileur).
+- **Textes** : `Pages/BisRoute.lua` (rappel → « Boss tracker in dungeons », notes : Export > Link, pièce à
+  changer, tracker, Batch → Equip → Update from a link), `Core/Setup.lua`, scène de la visite `Core/SetupScenes.lua`
+  (endroits par niveau, sans numéro ni NEXT, « N pieces » / « Done »), commentaires des réglages dans `Core.lua`.
+  « › » remplacé par « > », comme la note « Import > JSON » déjà là.
+- Vérifié sur wowsims.com/forever (navigateur intégré) : Export > Link ouvre « Link Export » ; son lien est lu par
+  `Import.Decode` hors jeu (17 emplacements, spé). Le bouton Equip du Batch n'a pas été cliqué (Batch non lancé).
+- Tests 523 verts (+149) ; 49 mutations rouges, témoin vert (deux survivantes au premier lancer : filtre de classe
+  et liste de boss secrète, tests ajoutés) ; autres suites et portes identiques à HEAD (profileur rouge avant la
+  correction du hook, `--orphans` rouge avant comme après).
+- Copié dans `_forever_` (l'installé = HEAD + travail du 2026-12-09, comme l'arbre) ; aucun fichier neuf,
+  `/reload` suffit.
+
+### Correction après l'essai en jeu : le menu d'une pièce attend les noms
+Capture de Cruzz : le menu montrait « Récupération des informations de l'objet » à la place des pièces que le
+client n'avait jamais vues. Le menu est construit une fois, au clic ; les noms arrivaient après.
+- **`BisRoute.lua`** : `OpenPieceMenu` demande les objets sans nom (pièce, pièce importée, candidats) et n'ouvre
+  le menu (`ShowPieceMenu`) qu'au dernier `ITEM_DATA_LOAD_RESULT`, ou au bout d'une seconde avec ce qu'il y a ; pas
+  de menu si la fenêtre a été fermée entre-temps ; un autre clic remplace le menu en attente.
+- Tests 650 verts (avec ceux de l'autre session, en cours dans la même copie) ; 9 mutations rouges sur l'attente,
+  témoin vert (une survivante d'abord : la pièce importée attendue, test refait sur un bijou, seul cas où elle n'est
+  pas parmi les candidats).
+- Une autre session modifie `BisRoute.lua` en même temps (prix de l'HV, taux de drop, verrous de raid, gains) :
+  l'installé reçoit seulement ces lignes du menu, posées sur la copie installée ; prévenue par message.
+
+---
+
+## 2026-12-09 — BiS Route : de quoi faire un top gear dans l'onglet Batch de wowsims
+
+Demande de Cruzz (« Oui, vas-y », après l'étude de wowsims/forever). Le top gear de wowsims.com/forever est son
+onglet Batch : il sime toutes les combinaisons des objets donnés face au stuff équipé dans le sim. Choix de Cruzz :
+toute la liste sauf ce qui est porté, et le pack copie aussi le stuff porté (la page où la liste a été faite a la
+BiS équipée : sans ça, le Batch comparerait la BiS à elle-même).
+- **`Import.lua`** : `ItemSpecOfLink` (id, enchantement, suffixe d'un lien d'objet, champs 1, 2 et 7 comme
+  WowSimsExporter ; seule la partie `item:` est découpée, le `|cnIQ4:` de Forever ne décale rien), `GearJSON`
+  (texte pour Import > JSON : `{"player":{"equipment":…}}`, 17 emplacements, `{}` pour un vide ; un import JSON qui
+  n'a que l'équipement ne change que le stuff, talents, rotation et race restent), `BatchJSON` (texte pour Batch >
+  Import From Bags : les pièces non portées, les copies portées comptées par objet, anneaux inversés et anneau en
+  double compris). Champs à 0 omis.
+- **`BisRoute.lua`** : `CopyLink` devient `CopyText(texte, destination)`, la destination dans le titre du dialogue.
+  Menu des listes : « Copy my gear for wowsims » (secret testé d'abord ; un emplacement secret, rien de copié) et
+  « Copy the list for wowsims Batch » (tout porté : un toast le dit ; sinon le nombre de pièces).
+- **`Pages/BisRoute.lua`** : une note sur la marche à suivre.
+- Tests 374 verts (+29) ; 25 mutations rouges, témoin vert (un premier lancer donnait tout rouge, témoin compris :
+  le chemin de LuaJIT était abîmé dans le script) ; autres suites identiques à HEAD, sauf le décompte de cadres de
+  la page Forever (+3, la note) ; `--orphans` rouge avant comme après.
+- Essai réel sur wowsims.com/forever (navigateur intégré) : le texte du stuff collé dans Import > JSON remplace le
+  stuff, talents et race inchangés ; le texte de la liste collé dans Batch > Import From Bags ajoute les 11 pièces
+  dans leurs emplacements, enchantements compris. Réglages wowsims du navigateur remis à l'identique ensuite.
+- Trois fichiers copiés dans `_forever_` (identiques à HEAD avant) ; `/reload` suffit, aucun fichier neuf.
+
+---
+
 ## 2026-12-08 — 2.19.0
 
 Release (« ok ça marche release ») du rappel des réals et de la correction de l'erreur en donjon. Mineure : une

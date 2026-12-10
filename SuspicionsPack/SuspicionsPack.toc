@@ -129,6 +129,7 @@ Modules\BisRoute\Data.lua [AllowLoadGameType camelot][ExcludeLoadGameType standa
 Modules\BisRoute\Import.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Modules\BisRoute\Route.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Modules\BisRoute\BisRoute.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+Modules\BisRoute\Marks.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Modules\InterruptAlert\InterruptAlert.lua
 Modules\GatewayAlert\GatewayAlert.lua [AllowLoadGameType standard]
 Modules\CombatCross\CombatCross.lua [AllowLoadGameType standard]

@@ -694,31 +694,7 @@ local function BuildPlumberChrome(frame, sideW)
     -- background starts under the side panel's last 8. The window's OnHide
     -- plays the close sound.
     Skin.PlumberFrame(frame, sideW - 8, function() GUI.Hide() end)
-
-    -- The side panel, Plumber's six pieces: a dark column and a 40 wide bronze
-    -- edge centred on its right border, each in three rows, the middle row
-    -- stretching. The edge's shadow falls on the background.
-    local function Piece(x1, x2, y1, y2)
-        return PlumberRect(frame:CreateTexture(nil, "BORDER"), PLUMBER.SHEET, x1, x2, y1, y2)
-    end
-    local edgeTop = Piece(280, 360, 176, 240)
-    edgeTop:SetSize(40, 32)
-    edgeTop:SetPoint("TOP", frame, "TOPLEFT", sideW, 0)
-    local edgeBottom = Piece(280, 360, 832, 896)
-    edgeBottom:SetSize(40, 32)
-    edgeBottom:SetPoint("BOTTOM", frame, "BOTTOMLEFT", sideW, 0)
-    local edgeMid = Piece(280, 360, 240, 832)
-    edgeMid:SetPoint("TOPLEFT", edgeTop, "BOTTOMLEFT")
-    edgeMid:SetPoint("BOTTOMRIGHT", edgeBottom, "TOPRIGHT")
-    local colTop = Piece(0, 280, 176, 240)
-    colTop:SetPoint("TOPLEFT", frame, "TOPLEFT")
-    colTop:SetPoint("BOTTOMRIGHT", edgeTop, "BOTTOMLEFT")
-    local colBottom = Piece(0, 280, 832, 896)
-    colBottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT")
-    colBottom:SetPoint("TOPRIGHT", edgeBottom, "TOPLEFT")
-    local colMid = Piece(0, 280, 240, 832)
-    colMid:SetPoint("TOPLEFT", colTop, "BOTTOMLEFT")
-    colMid:SetPoint("BOTTOMRIGHT", colBottom, "TOPRIGHT")
+    Skin.PlumberSidePanel(frame, sideW)
 end
 
 -- Plumber's Modules / Release notes tabs: a leather box hanging under the

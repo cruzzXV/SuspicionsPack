@@ -1,19 +1,18 @@
--- SuspicionsPack — BiS Route: the route, and what counts as a good alternative (WoW: Forever)
+-- SuspicionsPack — BiS Route: where each piece is had, which bosses drop them, and what counts as
+-- a good alternative or another pick for a slot (WoW: Forever)
 --
 -- Pure Lua: everything it needs from the game comes in a context table, so the tests run it as
 -- the game does. BisRoute.lua builds that context.
 --
--- The route (tasks/todo.md, "Trajet : la règle"):
---   1. Every missing piece's sources become stops: an instance (or its wing), the vendors of a
+-- The route: the places a list's missing pieces come from, no steps, no order to follow.
+--   1. Every missing piece's sources become places: an instance (or its wing), the vendors of a
 --      zone, crafting, a reputation, the quests of a zone, a class quest, PvP, the world.
---   2. Greedy: the stop that gives the most missing pieces for its effort goes first, and takes
---      them; a piece's other sources are kept as "also".
---   3. A vendor that wants a currency: what the wallet pays now is a first step, cheapest first;
---      the rest waits for after the dungeons, with what is left to earn.
---   4. Order: buying and crafting, dungeons (neighbours together, by level), the rest of the
---      vendors, raids, quests, then reputation, PvP and world drops. Between trips, more pieces
---      first.
--- It is built once, at import, at a change of list and at login: it never moves while you play.
+--   2. Greedy: the place that gives the most missing pieces for its effort takes them; a piece's
+--      other sources are kept as "also".
+--   3. Shown by kind (buying and crafting, dungeons, raids, quests, then reputation, PvP and world
+--      drops), by level inside a kind. A vendor's pieces cheapest first, with what they cost.
+-- It is built at import, at a change of list or of a piece, and at login: a piece looted is only
+-- ticked, it never moves the others.
 
 local SP = SuspicionsPack
 
@@ -29,10 +28,9 @@ Route.SLOT = {
     RANGED = 17,
 }
 
--- Effort of a stop, for the greedy choice, and the stage of the route it belongs to.
+-- Effort of a place, for the greedy choice, and the kind it is shown with.
 Route.COST = { vendor = 1, craft = 1, dungeon = 2, quest = 2, classquest = 3, raid = 4, rep = 5, pvp = 5, world = 6 }
-Route.TIER = { vendor = 0, craft = 0, dungeon = 1, vendorLater = 1.5, raid = 2, quest = 3, classquest = 3,
-               rep = 4, pvp = 4, world = 4 }
+Route.TIER = { vendor = 0, craft = 0, dungeon = 1, raid = 2, quest = 3, classquest = 3, rep = 4, pvp = 4, world = 4 }
 
 -- Quest sorts (a quest's negative zone) that are a class's quests: the class ID.
 Route.CLASS_SORT = { [-61] = 9, [-81] = 1, [-82] = 7, [-141] = 2, [-161] = 8, [-162] = 4, [-261] = 3,
@@ -139,8 +137,38 @@ end
 function Route.NpcName(id) return Find(Data().npcs, id) end
 function Route.QuestName(id) return Find(Data().quests, id) end
 
+-- Drop chances per kill, in percent, before group loot rolls (Icy Veins' Forever database).
+-- Only for drops the data knows, and not for raid bosses: Icy Veins gives none for them.
+local chanceCache = {}   -- [itemID] = { [npc] = percent } or false
+
+function Route.Chances(itemID)
+    local chances = chanceCache[itemID]
+    if chances == nil then
+        chances = false
+        local line = Find(Data().chances, itemID)
+        if line then
+            chances = {}
+            for npc, pct in line:gmatch("(%d+)=([%d%.]+)") do chances[tonumber(npc)] = tonumber(pct) end
+        end
+        chanceCache[itemID] = chances
+    end
+    return chances or nil
+end
+
+function Route.Chance(itemID, npc)
+    local chances = Route.Chances(itemID)
+    return chances and chances[npc]
+end
+
+-- The chance a run gives at least one of these drops, from each one's chance (percents).
+function Route.RunChance(pcts)
+    local none = 1
+    for _, pct in ipairs(pcts) do none = none * (1 - pct / 100) end
+    return (1 - none) * 100
+end
+
 -- For the tests: forget what was parsed (the data was swapped).
-function Route.ClearCache() itemCache = {} end
+function Route.ClearCache() itemCache = {}; chanceCache = {} end
 
 -- ============================================================
 -- Instances
@@ -234,20 +262,10 @@ function Route.Price(itemID, ctx)
     return Data().prices[itemID]
 end
 
--- Whether `price` fits in what is left after `spent` ({ [currency] = n, gold = copper }).
-local function Affordable(price, ctx, spent)
-    if price.n and price.n > 0 and price.c then
-        if (ctx.wallet(price.c) or 0) - (spent[price.c] or 0) < price.n then return false end
-    end
-    if price.g and price.g > 0 then
-        if (ctx.money() or 0) - (spent.gold or 0) < price.g then return false end
-    end
-    return true
-end
-
-local function Spend(price, spent)
-    if price.n and price.n > 0 and price.c then spent[price.c] = (spent[price.c] or 0) + price.n end
-    if price.g and price.g > 0 then spent.gold = (spent.gold or 0) + price.g end
+-- `price` added to `into` ({ [currency] = n, gold = copper }).
+local function AddPrice(price, into)
+    if price.n and price.n > 0 and price.c then into[price.c] = (into[price.c] or 0) + price.n end
+    if price.g and price.g > 0 then into.gold = (into.gold or 0) + price.g end
 end
 
 -- ============================================================
@@ -260,11 +278,10 @@ local function SortedKeys(t)
     return keys
 end
 
--- `list`: { items = { [slot] = { id } or false } }. `ctx`: faction, class, owned(itemID),
--- wallet(currency), money(), prices.
--- Returns the stops in order: { key, kind, zone, wing, got = { itemIDs }, pieces =
--- { [itemID] = { stops of that piece here } }, also = { [itemID] = { other keys } }, trip (same trip
--- as the stop before), spend, need, spent, unpriced = { [itemID] = true } }.
+-- `list`: { items = { [slot] = { id } or false } }. `ctx`: faction, class, owned(itemID), prices.
+-- Returns the places: { key, kind, zone, wing, got = { itemIDs }, pieces = { [itemID] = { sources of
+-- that piece here } }, also = { [itemID] = { other keys } }; for a vendor, cost = { [currency] = n,
+-- gold = copper } of all its pieces and unpriced = { [itemID] = true } }, and route.nowhere.
 function Route.Build(list, ctx)
     local slotOf = {}
     local missing = {}
@@ -338,133 +355,144 @@ function Route.Build(list, ctx)
         end
     end
 
-    -- Vendors: what the wallet pays now, cheapest first; the rest after the dungeons.
-    local i = 1
-    while i <= #chosen do
-        local stop = chosen[i]
+    -- Vendors: their pieces cheapest first (those with no price yet first: their vendor is to be
+    -- opened), and what they all cost.
+    for _, stop in ipairs(chosen) do
         if stop.kind == "vendor" then
-            local priced = {}
-            for _, id in ipairs(stop.got) do
-                if Route.Price(id, ctx) then priced[#priced + 1] = id end
-            end
-            local spent, now, later = {}, {}, {}
-            local order = {}
-            for _, id in ipairs(stop.got) do order[#order + 1] = id end
             local function Amount(id)
                 local p = Route.Price(id, ctx)
                 return p and ((p.n or 0) * 1e9 + (p.g or 0)) or -1
             end
-            sort(order, function(a, b)
+            sort(stop.got, function(a, b)
                 local x, y = Amount(a), Amount(b)
                 if x ~= y then return x < y end
                 return slotOf[a] < slotOf[b]
             end)
-            stop.unpriced = {}
-            for _, id in ipairs(order) do
+            stop.cost, stop.unpriced = {}, {}
+            for _, id in ipairs(stop.got) do
                 local price = Route.Price(id, ctx)
-                if not price then
-                    stop.unpriced[id] = true
-                    now[#now + 1] = id
-                elseif Affordable(price, ctx, spent) then
-                    Spend(price, spent)
-                    now[#now + 1] = id
-                else
-                    later[#later + 1] = id
-                end
-            end
-            stop.spend = spent
-            if #later > 0 then
-                local need = {}
-                for _, id in ipairs(later) do Spend(Route.Price(id, ctx), need) end
-                local wait = { key = stop.key .. ":later", kind = "vendorLater", zone = stop.zone,
-                               pieces = stop.pieces, also = stop.also, got = later, need = need, spent = spent }
-                if #now > 0 then
-                    stop.got = now
-                    table.insert(chosen, i + 1, wait)
-                    i = i + 1
-                else
-                    chosen[i] = wait
-                end
-            else
-                stop.got = now
+                if price then AddPrice(price, stop.cost) else stop.unpriced[id] = true end
             end
         end
-        i = i + 1
     end
 
-    -- Trips: instances next to each other stay together, by level inside a trip.
-    local groups, groupList = {}, {}
-    for _, stop in ipairs(chosen) do
-        local id = ((stop.kind == "dungeon" or stop.kind == "raid") and Data().clusters[stop.zone]) or stop.key
-        local g = groups[id]
-        if not g then
-            g = { id = id, tier = Route.TIER[stop.kind], stops = {} }
-            groups[id] = g
-            groupList[#groupList + 1] = g
-        end
-        g.stops[#g.stops + 1] = stop
-    end
-    for _, g in ipairs(groupList) do
-        sort(g.stops, function(a, b)
-            local la, lb = Route.Level(a), Route.Level(b)
-            if la ~= lb then return la < lb end
-            local oa, ob = LfgOrder(a), LfgOrder(b)
-            if oa ~= ob then return oa < ob end
-            return a.key < b.key
-        end)
-        g.n, g.level = 0, math.huge
-        for _, stop in ipairs(g.stops) do
-            g.n = g.n + #stop.got
-            g.level = math.min(g.level, Route.Level(stop))
-        end
-    end
-    sort(groupList, function(a, b)
-        if a.tier ~= b.tier then return a.tier < b.tier end
-        if a.n ~= b.n then return a.n > b.n end
-        if a.level ~= b.level then return a.level < b.level end
-        return a.id < b.id
+    -- By kind, then level, then the game's own order of its dungeons.
+    sort(chosen, function(a, b)
+        local ta, tb = Route.TIER[a.kind], Route.TIER[b.kind]
+        if ta ~= tb then return ta < tb end
+        local la, lb = Route.Level(a), Route.Level(b)
+        if la ~= lb then return la < lb end
+        local oa, ob = LfgOrder(a), LfgOrder(b)
+        if oa ~= ob then return oa < ob end
+        return a.key < b.key
     end)
-
-    local route = {}
-    for _, g in ipairs(groupList) do
-        for n, stop in ipairs(g.stops) do
-            stop.trip = n > 1
-            stop.taken = nil
-            route[#route + 1] = stop
-        end
-    end
-    route.nowhere = nowhere
-    return route
+    for _, stop in ipairs(chosen) do stop.taken = nil end
+    chosen.nowhere = nowhere
+    return chosen
 end
 
--- The step a piece is in, and the stop: nil when it is not on the route.
-function Route.StepOf(route, itemID)
-    for i, stop in ipairs(route) do
+-- The place a piece is in: nil when it is not on the route.
+function Route.StopOf(route, itemID)
+    for _, stop in ipairs(route) do
         for _, id in ipairs(stop.got) do
-            if id == itemID then return i, stop end
+            if id == itemID then return stop end
         end
     end
 end
 
--- The first step with a piece still missing.
-function Route.Next(route, owned)
-    for i, stop in ipairs(route) do
-        for _, id in ipairs(stop.got) do
-            if not owned(id) then return i, stop end
+-- ============================================================
+-- Bosses
+-- ============================================================
+-- [encounterID] = { npcs }, from the data's bosses; built the first time a kill is heard.
+local npcsOfEncounter
+function Route.NpcsOfEncounter(encounterID)
+    if not npcsOfEncounter then
+        npcsOfEncounter = {}
+        for npc, b in pairs(Data().bosses or {}) do
+            for k = 2, #b do
+                local list = npcsOfEncounter[b[k]]
+                if not list then list = {}; npcsOfEncounter[b[k]] = list end
+                list[#list + 1] = npc
+            end
         end
+        for _, list in pairs(npcsOfEncounter) do sort(list) end
     end
+    return npcsOfEncounter[encounterID] or {}
 end
 
--- The route's steps inside the instance whose map is `mapID`.
-function Route.StepsIn(route, mapID)
-    local steps = {}
-    for i, stop in ipairs(route) do
-        local inst = stop.zone and Data().instances[stop.zone]
-        if inst and inst.map == mapID and (stop.kind == "dungeon" or stop.kind == "raid") then
-            steps[#steps + 1] = i
+-- The zones (instances of the data) whose map is `mapID`.
+function Route.ZonesOfMap(mapID)
+    local zones = {}
+    for zone, inst in pairs(Data().instances) do
+        if inst.map == mapID then zones[#zones + 1] = zone end
+    end
+    sort(zones)
+    return zones
+end
+
+-- What is left to get in the instance of `zones` (from ZonesOfMap, or found by name): one row per
+-- boss with the list's missing pieces it drops, in the instance's order (encounters first, then
+-- bosses whose death the game does not tell), then the instance's quests, then trash.
+-- Row: { kind = "boss" | "quest" | "trash", npc, quest, name, order, pieces = { itemIDs by slot } }.
+-- `ctx`: faction, owned(itemID).
+function Route.BossesIn(list, zones, ctx)
+    local here = {}
+    for _, z in ipairs(zones) do here[z] = true end
+    local rows, byKey, slotOf = {}, {}, {}
+    local function Row(key, fill)
+        local row = byKey[key]
+        if not row then
+            row = fill
+            row.pieces = {}
+            byKey[key] = row
+            rows[#rows + 1] = row
+        end
+        return row
+    end
+    local function Add(row, id)
+        for _, have in ipairs(row.pieces) do if have == id then return end end
+        row.pieces[#row.pieces + 1] = id
+    end
+    for slot = 1, 17 do
+        local spec = list.items[slot]
+        local id = spec and spec.id
+        if id and not slotOf[id] then
+            slotOf[id] = slot
+            if not ctx.owned(id) then
+                for _, s in ipairs(Route.Sources(id)) do
+                    if s.kind == "drop" and s.difficulty > 0 and here[s.zone] then
+                        if s.npc > 0 then
+                            local b = (Data().bosses or {})[s.npc]
+                            Add(Row("b" .. s.npc, { kind = "boss", npc = s.npc, order = b and b[1] }), id)
+                        else
+                            local name = s.name or "Trash"
+                            Add(Row("t" .. name, { kind = "trash", name = name }), id)
+                        end
+                    elseif s.kind == "quest" and here[s.zone] and (s.faction == 0 or s.faction == ctx.faction) then
+                        Add(Row("q" .. s.quest, { kind = "quest", quest = s.quest }), id)
+                    end
+                end
+            end
         end
     end
-    return steps
+    local RANK = { boss = 1, quest = 3, trash = 4 }
+    local function Rank(row) return (row.kind == "boss" and not row.order) and 2 or RANK[row.kind] end
+    sort(rows, function(a, b)
+        local ra, rb = Rank(a), Rank(b)
+        if ra ~= rb then return ra < rb end
+        if a.order and b.order and a.order ~= b.order then return a.order < b.order end
+        if a.kind == "boss" then
+            local na, nb = Route.NpcName(a.npc) or "", Route.NpcName(b.npc) or ""
+            if na ~= nb then return na < nb end
+            return a.npc < b.npc
+        end
+        if a.kind == "quest" then return a.quest < b.quest end
+        return a.name < b.name
+    end)
+    for _, row in ipairs(rows) do
+        sort(row.pieces, function(a, b) return slotOf[a] < slotOf[b] end)
+    end
+    return rows
 end
 
 -- ============================================================
@@ -571,3 +599,105 @@ end
 
 -- Rounded as the site shows EP.
 function Route.Round(ep) return floor(ep + 0.5) end
+
+-- ============================================================
+-- What each piece gains
+-- ============================================================
+-- Each piece of the list against what is worn in its slot, with the list's weights. Rings and
+-- trinkets: a piece worn in either slot of the pair is matched with that slot, the rest slot by slot.
+-- Returns nil without weights, else
+--   [slot] = { ep, worn, gain } (gain 0 for a piece worn) or { unranked = true } (no EP for the
+--   piece or for what is worn: a trinket, an effect, random bonuses);
+--   wornSum, bisSum: over the slots both sides are ranked; unranked: those slots, in order;
+--   top: [slot] = true for the three biggest gains.
+function Route.Gains(list, ctx)
+    local weights = Route.Weights(list)
+    if not weights then return nil end
+    local against = {}
+    for slot = 1, 17 do against[slot] = ctx.worn(slot) end
+    for _, pair in ipairs({ { 11, 12 }, { 13, 14 } }) do
+        local a, b = pair[1], pair[2]
+        local pa, pb = list.items[a] and list.items[a].id, list.items[b] and list.items[b].id
+        local wa, wb = against[a], against[b]
+        if (pa and pa == wb and pa ~= wa) or (pb and pb == wa and pb ~= wb) then
+            against[a], against[b] = wb, wa
+        end
+    end
+    local out = { wornSum = 0, bisSum = 0, unranked = {}, top = {} }
+    local gaining = {}
+    for slot = 1, 17 do
+        local piece = list.items[slot]
+        if piece then
+            local ep = Route.EP(piece.id, weights, slot)
+            local worn = ep and (against[slot] == piece.id and ep or WornEP(against[slot], weights, slot, ctx))
+            if not worn then
+                out[slot] = { unranked = true }
+                out.unranked[#out.unranked + 1] = slot
+            else
+                out[slot] = { ep = ep, worn = worn, gain = ep - worn }
+                out.wornSum, out.bisSum = out.wornSum + worn, out.bisSum + ep
+                if ep - worn > 0 then gaining[#gaining + 1] = slot end
+            end
+        end
+    end
+    sort(gaining, function(a, b)
+        if out[a].gain ~= out[b].gain then return out[a].gain > out[b].gain end
+        return a < b
+    end)
+    for i = 1, math.min(3, #gaining) do out.top[gaining[i]] = true end
+    return out
+end
+
+-- ============================================================
+-- Another piece for a slot
+-- ============================================================
+-- The item types (wowsims' ItemType) a list slot takes; SlotsFor then says yes or no.
+local TYPE_OF_SLOT = { [11] = 11, [12] = 11, [13] = 12, [14] = 12, [15] = 13, [16] = 13, [17] = 14 }
+
+-- The pieces that could go in `slot` instead of the list's, best EP first, at most `n`: ranked with
+-- the list's weights, worn by this character (class, faction, proficiencies), with a source it can
+-- use. Returns { { id, ep } }, or nil and why: "trinket" (wowsims ranks none), "weights" (none for
+-- this spec). `ctx`: class, faction, canWear(gear), as Alternative.
+function Route.Candidates(list, slot, ctx, n)
+    if slot == 13 or slot == 14 then return nil, "trinket" end
+    local weights = Route.Weights(list)
+    if not weights then return nil, "weights" end
+    local want = TYPE_OF_SLOT[slot] or slot
+    local current = list.items[slot] and list.items[slot].id
+    local other = (slot == 11 and list.items[12]) or (slot == 12 and list.items[11]) or nil
+    local found = {}
+    for idText, typeText in Data().items:gmatch("\n(%d+)\t[^\t\n]*\t(%d+);[^\n]*") do
+        local id = tonumber(idText)
+        if tonumber(typeText) == want and id ~= current and not (other and other.id == id) then
+            local gear = Route.Gear(id)
+            local fits = false
+            for _, s in ipairs(gear and SlotsFor(gear, list) or {}) do if s == slot then fits = true end end
+            if fits and not gear.effect and (gear.anyClass or gear.classes[ctx.class])
+                and (gear.faction == 0 or gear.faction == ctx.faction)
+                and (not ctx.canWear or ctx.canWear(gear)) and #Route.StopsOf(id, ctx) > 0 then
+                local ep = Route.EP(id, weights, slot)
+                if ep then found[#found + 1] = { id = id, ep = ep } end
+            end
+        end
+    end
+    sort(found, function(a, b)
+        if a.ep ~= b.ep then return a.ep > b.ep end
+        return a.id < b.id
+    end)
+    for k = #found, (n or #found) + 1, -1 do found[k] = nil end
+    return found
+end
+
+-- Whether an item of `equipLoc` (the game's INVTYPE_*) goes in a list slot.
+local SLOT_FITS = {
+    { INVTYPE_HEAD = true }, { INVTYPE_NECK = true }, { INVTYPE_SHOULDER = true }, { INVTYPE_CLOAK = true },
+    { INVTYPE_CHEST = true, INVTYPE_ROBE = true }, { INVTYPE_WRIST = true }, { INVTYPE_HAND = true },
+    { INVTYPE_WAIST = true }, { INVTYPE_LEGS = true }, { INVTYPE_FEET = true },
+    { INVTYPE_FINGER = true }, { INVTYPE_FINGER = true }, { INVTYPE_TRINKET = true }, { INVTYPE_TRINKET = true },
+    { INVTYPE_WEAPON = true, INVTYPE_2HWEAPON = true, INVTYPE_WEAPONMAINHAND = true },
+    { INVTYPE_WEAPON = true, INVTYPE_WEAPONOFFHAND = true, INVTYPE_SHIELD = true, INVTYPE_HOLDABLE = true },
+    { INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true, INVTYPE_RELIC = true },
+}
+function Route.SlotFits(slot, equipLoc)
+    return SLOT_FITS[slot] and SLOT_FITS[slot][equipLoc] or false
+end

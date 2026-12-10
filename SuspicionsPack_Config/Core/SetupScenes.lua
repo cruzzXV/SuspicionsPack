@@ -620,21 +620,21 @@ Scenes.macroactionbar = function(h, w, ht)
     end
 end
 
--- BiS Route's window in small: three steps of a route, with pieces from Stratholme,
--- Blackrock Spire and Scholomance. Items and zones are named by the client, bosses as the
--- module names them (SP.BisRoute.NpcName). A piece drops, the module's banner says so, the
--- piece is ticked; the first step done, the next one is the one to run.
-local BIS_STEPS = {
+-- BiS Route's window in small: three places of a list, by level as the window has them, with
+-- pieces from Blackrock Spire, Stratholme and Scholomance. Items and zones are named by the
+-- client, bosses as the module names them (SP.BisRoute.NpcName). A piece drops, the module's
+-- banner says so, the piece is ticked; a place with all its pieces is done.
+local BIS_PLACES = {
+    { zone = 1583, name = "Blackrock Spire", level = 53, pieces = {
+        { 12935, 10429, "Warchief Rend Blackhand" }, { 12940, 10429, "Warchief Rend Blackhand" } } },
     { zone = 2017, name = "Stratholme", level = 55, pieces = {
         { 13340, 10440, "Baron Rivendare" }, { 13404, 10516, "The Unforgiven" },
         { 12103, 10812, "Grand Crusader Dathrohan" } } },
-    { zone = 1583, name = "Blackrock Spire", level = 53, pieces = {
-        { 12935, 10429, "Warchief Rend Blackhand" }, { 12940, 10429, "Warchief Rend Blackhand" } } },
     { zone = 2057, name = "Scholomance", level = 57, pieces = {
         { 13398, 1853, "Darkmaster Gandling" } } },
 }
--- { step, piece, when it drops }: the banner then, the tick 0.8 s later.
-local BIS_DROPS = { { 1, 1, 0.4 }, { 1, 2, 1.9 }, { 1, 3, 3.4 }, { 2, 1, 5.2 } }
+-- { place, piece, when it drops }: the banner then, the tick 0.8 s later.
+local BIS_DROPS = { { 2, 1, 0.4 }, { 2, 2, 1.9 }, { 2, 3, 3.4 }, { 1, 1, 5.2 } }
 
 Scenes.bisroute = function(h, w, ht)
     Screen(h, 0.36)
@@ -669,17 +669,13 @@ Scenes.bisroute = function(h, w, ht)
     count:SetPoint("TOPRIGHT", -12, -10)
 
     local cards, total, y = {}, 0, 30
-    for i, s in ipairs(BIS_STEPS) do
+    for i, s in ipairs(BIS_PLACES) do
         local card = CreateFrame("Frame", nil, win)
         card:SetSize(winW - 20, 24 + #s.pieces * 17)
         card:SetPoint("TOPLEFT", 10, -y)
         card.bg = Fill(card, "BACKGROUND", 0, 0, 0, 0.3)
         card.bg:SetAllPoints()
-        card.edge = Fill(card, "BORDER", FT.gold[1], FT.gold[2], FT.gold[3], 0.9)
-        card.edge:SetPoint("TOPLEFT")
-        card.edge:SetPoint("BOTTOMLEFT")
-        card.edge:SetWidth(2)
-        local title = Text(card, 12, FT.cream[1], FT.cream[2], FT.cream[3], i .. ". " .. Zone(s))
+        local title = Text(card, 12, FT.cream[1], FT.cream[2], FT.cream[3], Zone(s))
         title:SetPoint("TOPLEFT", 10, -5)
         local sub = Text(card, 10, FT.readable[1], FT.readable[2], FT.readable[3], "Dungeon \194\183 level " .. s.level)
         sub:SetPoint("LEFT", title, "RIGHT", 8, 0)
@@ -735,7 +731,7 @@ Scenes.bisroute = function(h, w, ht)
             got[d[1] * 10 + d[2]] = t >= d[3] + 0.8
             if t >= d[3] and t < d[3] + 1.3 then shown = d end
         end
-        local have, nextStep = 0, nil
+        local have = 0
         for i, card in ipairs(cards) do
             local left = 0
             for j, row in ipairs(card.rows) do
@@ -744,16 +740,15 @@ Scenes.bisroute = function(h, w, ht)
                 row:SetAlpha(mine and 0.5 or 1)
                 if mine then have = have + 1 else left = left + 1 end
             end
-            if left > 0 and not nextStep then nextStep = i end
             card:SetAlpha(left == 0 and 0.6 or 1)
-            card.tag:SetText(left == 0 and "Done" or (i == nextStep and "NEXT" or ""))
-            card.edge:SetShown(i == nextStep)
-            card.bg:SetColorTexture(0, 0, 0, i == nextStep and 0.42 or 0.26)
+            card.tag:SetText(left == 0 and "Done" or (left == 1 and "1 piece" or (left .. " pieces")))
+            local c = left == 0 and FT.gold or FT.readable
+            card.tag:SetTextColor(c[1], c[2], c[3], 1)
         end
         count:SetText(have .. " / " .. total)
         banner:SetShown(shown ~= nil)
         if shown then
-            local p = BIS_STEPS[shown[1]].pieces[shown[2]]
+            local p = BIS_PLACES[shown[1]].pieces[shown[2]]
             bIcon.tex:SetTexture(Path(ItemIcon(p[1], "INV_Misc_QuestionMark")))
             bName:SetText(ItemName(p[1], ""))
             bName:SetTextColor(Quality(p[1]))
