@@ -4,6 +4,15 @@
 
 ---
 
+## 2026-12-12 — 2.21.0
+
+Release (« release commit ») du rappel de boissons et d'Auto equip, deux modules Forever. Mineure : fonctions
+neuves. Version dans les trois .toc et `SP.VERSION`, entrée `SP.Changelog["2.21.0"]`, `.github/RELEASE_NOTES.md`.
+Le code est dans le commit précédent. Quatre fichiers neufs (deux modules, deux pages) : redémarrage du client
+après la mise à jour.
+
+---
+
 ## 2026-12-12 — Drink reminder : y = -140 par défaut
 
 `/spack drinks status` chez Cruzz : au repos, 32 Rosée de gloire du matin sous le seuil de 82, « text shown true ».

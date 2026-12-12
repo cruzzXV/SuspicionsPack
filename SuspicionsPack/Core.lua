@@ -11,7 +11,7 @@ local Perf = NS.Perf
 SP.Perf = Perf
 Perf.InstrumentAce(SP, "Core")
 local hooksecurefunc = Perf.HookFunc("Core")
-SP.VERSION = "2.20.0"
+SP.VERSION = "2.21.0"
 SP.DEBUG   = false   -- set true in-game with: /run SuspicionsPack.DEBUG = true
 
 --- Conditional debug print. Usage: SP:Debug("AutoBuy", "price=", total)
@@ -1614,6 +1614,10 @@ SP.Changelog = {
     -- Write these for someone opening the window to see what changed, not for
     -- someone reading the diff. What the player gets, in their words; the why
     -- belongs in CHANGELOG.md. Avoid "--" in the text: it shows up literally.
+    ["2.21.0"] = {
+        { type = "new", text = "WoW: Forever: Drink reminder tells you to buy drinks when you run low in town." },
+        { type = "new", text = "WoW: Forever: Auto equip puts on the Argent Dawn Commission in Scholomance and Stratholme." },
+    },
     ["2.20.0"] = {
         { type = "new", text = "WoW: Forever: BiS Route shows your list on a character sheet with a 3D preview, and how much each piece adds." },
         { type = "new", text = "WoW: Forever: BiS Route marks list pieces at vendors, in quest rewards and on your character sheet." },
