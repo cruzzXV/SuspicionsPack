@@ -1114,20 +1114,55 @@ Scenes.deathalert = function(h, w, ht)
     end
 end
 
--- The warning as the module shows it: its text, font and colour, pulsing from full to
--- a quarter and back every 0.6 s.
-Scenes.durability = function(h, w, ht)
+-- A warning as its module shows it: its text, font and colour, pulsing from full to
+-- a quarter and back every 0.6 s (SP.CreateAlertFrame's pulse).
+local function PulsingWarning(h, db, default)
     Ground(h)
-    local db = SP.GetDB().durability or {}
     local fs = AlertText(h, db)
     fs:SetPoint("CENTER")
-    fs:SetText(db.warningText or "REPAIR NOW")
+    fs:SetText(db.warningText or default)
     local t = 0
     return function(dt)
         t = t + dt
         local p = (t % 1.2) / 0.6
         if p > 1 then p = 2 - p end
         fs:SetAlpha(1 - 0.75 * Ease(p))
+    end
+end
+
+Scenes.durability = function(h, w, ht)
+    return PulsingWarning(h, SP.GetDB().durability or {}, "REPAIR NOW")
+end
+
+Scenes.drinkreminder = function(h, w, ht)
+    return PulsingWarning(h, SP.GetDB().drinkReminder or {}, "BUY DRINKS")
+end
+
+-- The trinket slot the module fills, with what you wear there now: into Scholomance the
+-- commission takes its place, out of it the old trinket comes back. The module draws
+-- nothing; this is what happens on your character.
+Scenes.autoequip = function(h, w, ht)
+    Ground(h)
+    local AE = SP.AutoEquip
+    local commission = AE and AE.COMMISSION or 12846
+    local slot = (SP.GetDB().autoEquip or {}).slot == 14 and 14 or 13
+    local worn = GetInventoryItemID and GetInventoryItemID("player", slot)
+    if (issecretvalue and issecretvalue(worn)) or worn == commission then worn = nil end
+    local EMPTY = "Interface\\PaperDoll\\UI-PaperDoll-Slot-Trinket"
+    local size = 40
+    local old = Icon(h, worn and ItemIcon(worn, EMPTY) or EMPTY, size)
+    old:SetPoint("CENTER", h, "CENTER", 0, -8)
+    local new = Icon(h, ItemIcon(commission, ICONS .. "INV_Jewelry_Talisman_07"), size)
+    new:SetPoint("CENTER", old, "CENTER")
+    local place = GameText(h, 12, 1, 0.82, 0, (GetRealZoneText and GetRealZoneText(289)) or "Scholomance")
+    place:SetPoint("BOTTOM", old, "TOP", 0, 10)
+    local t = 0
+    return function(dt)
+        t = (t + dt) % 5
+        local inside = Ease((t - 1.2) / 0.4) - Ease((t - 4) / 0.4)
+        new:SetAlpha(inside)
+        old:SetAlpha(1 - inside)
+        place:SetAlpha(inside)
     end
 end
 

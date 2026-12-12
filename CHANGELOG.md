@@ -4,6 +4,100 @@
 
 ---
 
+## 2026-12-12 — Drink reminder : y = -140 par défaut
+
+`/spack drinks status` chez Cruzz : au repos, 32 Rosée de gloire du matin sous le seuil de 82, « text shown true ».
+Le texte était bien là, mais à y = -235 il tombait entre les deux rangées de ses barres d'action (en bas au centre).
+Choix de Cruzz : y = -140, au-dessus des barres.
+- `Core.lua` : défaut `y = -140` ; **`DrinkReminder.lua`** : les deux valeurs de secours suivent.
+- Test : le défaut, et les valeurs de secours du module égales au défaut.
+Tests : `--drinks` 86 verts ; 32 mutations rouges, témoin vert. Autres suites inchangées. Copié dans `_forever_`
+(`/reload` suffit ; le profil de Cruzz ne garde pas de `y` à lui).
+
+---
+
+## 2026-12-12 — Drink reminder : drapeau de combat coincé
+
+Cruzz : « ça fonctionne pas ». Pas d'erreur dans BugGrabber ; une cause trouvée à la lecture, peut-être pas la
+seule :
+- **`DrinkReminder.lua`** : `PLAYER_REGEN_DISABLED/ENABLED` n'étaient écoutés qu'au repos. Un combat commencé en
+  ville et fini dehors laissait le drapeau levé, et BUY DRINKS caché jusqu'au `/reload`. Ils sont maintenant
+  écoutés partout (deux événements rares) ; les sacs et le niveau restent écoutés au repos seulement.
+Tests : `--drinks` 84 verts (combat fini hors de la ville) ; 31 mutations rouges, témoin vert. Autres suites
+inchangées. Copié dans `_forever_` (`/reload` suffit). Leçon ajoutée.
+
+---
+
+## 2026-12-12 — Drink reminder : zones de repos au lieu des capitales
+
+Demande de Cruzz : « fait apparaître quand on est dans une zone de repos ». Les capitales en sont toutes, les
+auberges aussi : c'est là que se vend l'eau.
+- **`DrinkReminder.lua`** : `IsResting()` (secret : pas au repos) remplace la carte et la faction ; écoute
+  `PLAYER_ENTERING_WORLD` et `PLAYER_UPDATE_RESTING` au lieu des trois changements de zone. Les sacs, le niveau et
+  le combat ne sont toujours écoutés qu'au repos. La table des capitales et le test de faction partent.
+  `/spack drinks status` dit « resting » (et ce qu'en a conclu le module) au lieu de la carte et de la faction.
+- Textes : page (« in a rest area: an inn or a city »), info-bulle, mots-clés, menu de démarrage, commentaire des
+  défauts.
+Tests : `--drinks` 82 verts (les vérifications par capitale et par faction parties) ; 30 mutations rouges, témoin
+vert. Autres suites inchangées. Copié dans `_forever_` (fichiers existants : `/reload` suffit).
+
+---
+
+## 2026-12-12 — Drink reminder : `/spack drinks status`
+
+Capture de Cruzz à Orgrimmar (chaman 60, seuil 82, fenêtre d'options ouverte) : pas de BUY DRINKS visible. Avec la
+fenêtre ouverte, c'est l'aperçu qui s'affiche, derrière la fenêtre (comme REPAIR NOW) ; le code et les données
+tiennent pour son cas (20 boissons comptent au niveau 60, eau du marchand à 2 934). Pour trancher en jeu :
+- **`DrinkReminder.lua`** : `DR.PrintStatus()` dit la carte, la faction, la classe et sa case, ce que le module en
+  a conclu (un changement de zone manqué se voit), le combat, l'aperçu, le niveau, le mana, l'eau du marchand, le
+  compte et chaque boisson des sacs, comptée ou non. `CountDrinks(seen)` remplit la liste sans changer le compte.
+- `Core.lua` : `/spack drinks status`.
+Tests : `--drinks` 99 verts ; 31 mutations rouges, témoin vert. Autres suites inchangées. Copié dans `_forever_`
+(fichiers existants : `/reload` suffit).
+
+---
+
+## 2026-12-11 — Auto equip (module neuf, Forever)
+
+Demande de Cruzz : « un module auto equip pour le moment qui équipe le brevet de l'Aube d'argent dans scholo et
+strat », emplacement au choix (bijou 1 par défaut), l'ancien bijou remis en sortant.
+- **`Modules/AutoEquip/AutoEquip.lua`** (neuf, porte Forever) : en entrant à Scholomance (carte 289) ou Stratholme
+  (329), met le Brevet de l'Aube d'argent (12846) dans l'emplacement choisi s'il est dans les sacs et pas déjà porté.
+  En sortant, remet le bijou qu'il a remplacé, gardé par personnage (tient à la déconnexion dans l'instance). Une
+  fois par entrée : enlevé à la main dedans, il reste enlevé ; changé de réglage dedans, rien ne bouge. En combat ou
+  mort, attend la fin (`PLAYER_REGEN_ENABLED`, `PLAYER_ALIVE`, `PLAYER_UNGHOST`), écoutés seulement pendant
+  l'attente. Rien n'est remis si un autre bijou a pris la place entre-temps ou si l'ancien n'est plus dans les sacs.
+- `Core.lua` : défauts `autoEquip` (actif, emplacement 13, remettre l'ancien).
+- **`Pages/AutoEquip.lua`** (neuf) : emplacement (Trinket 1 / Trinket 2), remettre l'ancien bijou.
+- Menu de démarrage : « Bags and macros » passe à quatre aides ; scène où le brevet prend la place du bijou porté.
+Tests : `--autoequip` 78 verts ; 27 mutations rouges, témoin vert ; la scène du menu cassée fait tomber `--forever`.
+Autres suites identiques à HEAD (215, `--forever` 182, `--drinks` 87…). Copié dans `_forever_` : fichiers neufs,
+relancer le jeu.
+
+---
+
+## 2026-12-11 — Drink reminder (module neuf, Forever)
+
+Demande de Cruzz : un rappel d'acheter à boire en capitale, sur une classe à mana. Choix validés : texte à l'écran,
+classes à mana sauf le mage (il invoque son eau), seules les boissons de son niveau comptent.
+- **`Modules/DrinkReminder/DrinkReminder.lua`** (neuf, porte Forever) : « BUY DRINKS » qui pulse, comme REPAIR NOW
+  (`SP.CreateAlertFrame`), dans une capitale de ta faction (UiMap 1453–1458, faction illisible ou neutre : toutes),
+  quand tu portes moins de boissons de ton niveau que le seuil (20). Une boisson compte si elle rend au moins autant
+  que l'eau du marchand pour ton niveau (159, 1179, 1205, 1708, 1645, 8766, lues dans `SP.ConsumableData`) : 40 Jus
+  de melon au niveau 30 ne suffisent pas. Les objets qui rendent un pourcentage comptent selon ton mana. Caché en
+  combat, parti dès que le stock est fait ou en quittant la ville. Hors capitale, seul le changement de zone est
+  écouté ; les sacs, le niveau et le combat seulement en ville.
+- `Core.lua` : défauts `drinkReminder` (actif, seuil 20, une case par classe à mana, mage décoché, sous REPAIR NOW
+  à y = -235 pour ne pas le chevaucher) ; aperçu avec les autres alertes quand les réglages sont ouverts.
+- **`Pages/DrinkReminder.lua`** (neuf) : seuil, texte, classes, apparence, position.
+- Menu de démarrage : étape « Bags and macros » (trois aides), scène tirée du module (`PulsingWarning`, partagée
+  avec celle de REPAIR NOW).
+Tests : `--drinks` 87 verts ; 25 mutations rouges, témoin vert. Autres suites identiques à HEAD (215, `--forever`
+181, `--profiler` 78, `--perf` 59, `--macros` 169…). Copié dans `_forever_` : deux fichiers neufs, relancer le jeu
+(pas `/reload`).
+
+---
+
 ## 2026-12-10 — 2.20.0
 
 Release (« push et commit la version ») de tout le travail sur BiS Route depuis la 2.19.0 : fiche perso et modèle 3D,

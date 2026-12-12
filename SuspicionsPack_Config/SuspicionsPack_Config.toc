@@ -58,6 +58,8 @@ Pages\FilterExpansionOnly.lua [AllowLoadGameType standard]
 Pages\AutoBuy.lua [AllowLoadGameType standard]
 Pages\CraftShopper.lua
 Pages\ConsumableMacros.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+Pages\DrinkReminder.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
+Pages\AutoEquip.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Pages\ProfessionMarks.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Pages\SimpleStats.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]
 Pages\CampWheel.lua [AllowLoadGameType camelot][ExcludeLoadGameType standard, classic]

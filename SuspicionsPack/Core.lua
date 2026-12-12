@@ -645,6 +645,40 @@ local DEFAULTS = {
             reset              = "combat",
             customSpells       = "",
         },
+        -- Forever only (see the .toc gate). BUY DRINKS in a rest area when a mana
+        -- class carries too few drinks of its level. The mage conjures its own.
+        drinkReminder = {
+            enabled     = true,
+            threshold   = 20,
+            warningText = "BUY DRINKS",
+            classes     = {
+                PRIEST  = true,
+                DRUID   = true,
+                SHAMAN  = true,
+                PALADIN = true,
+                WARLOCK = true,
+                HUNTER  = true,
+                MAGE    = false,
+            },
+            fontSize    = 20,
+            fontFace    = "Expressway",
+            fontOutline = "OUTLINE",
+            frameStrata = "HIGH",
+            colorSource = "custom",
+            color       = { 0.4, 0.75, 1, 1 },
+            x           = 0,
+            y           = -140,   -- above action bars kept at the bottom centre
+            anchorFrom  = "CENTER",
+            anchorTo    = "CENTER",
+            anchorFrame = "UIParent",
+        },
+        -- Forever only (see the .toc gate). The Argent Dawn Commission on in
+        -- Scholomance and Stratholme, the trinket it replaced back on the way out.
+        autoEquip = {
+            enabled = true,
+            slot    = 13,   -- 13 trinket 1, 14 trinket 2
+            restore = true,
+        },
         -- Forever only (see the .toc gate). A profession's icon on the items it wants.
         professionMarks = {
             enabled = false,
@@ -1547,6 +1581,11 @@ function SP:ToggleGUI(input)
         else SP.TeleportMenu.PrintStatus() end
         return
     end
+    if arg == "drinks status" then
+        if not SP.DrinkReminder then print("SuspicionsPack: the drink reminder is only on WoW: Forever.")
+        else SP.DrinkReminder.PrintStatus() end
+        return
+    end
     if arg == "macros" then
         if not SP.MacroActionBar then print("SuspicionsPack: Macro Action Bar is only on WoW: Forever.")
         else SP.MacroActionBar.OpenPage() end
@@ -2244,6 +2283,7 @@ local PREVIEW_MODULES = {
     { mod = "GatewayAlert",   dbKey = "gatewayAlert",   show = "ShowPreview",      hide = "HidePreview"      },
     { mod = "CombatCross",    dbKey = "combatCross",    show = "ShowPreview",      hide = "HidePreview"      },
     { mod = "PotionAlert",    dbKey = "potionAlert",    show = "ShowPreview",      hide = "HidePreview"      },
+    { mod = "DrinkReminder",  dbKey = "drinkReminder",  show = "ShowPreview",      hide = "HidePreview"      },
     -- BloodlustAlert exposes the timer frame via its own preview methods
     { mod = "BloodlustAlert", dbKey = "bloodlustAlert", dbSubKey = "timerEnabled", show = "ShowTimerPreview", hide = "HideTimerPreview" },
 }
