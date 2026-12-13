@@ -476,8 +476,12 @@ local function GetBar(i)
     local bar = bars[i]
     if bar then return bar end
     bar = CreateFrame("Frame", "SP_DatatextBar" .. i, UIParent)
-    bar:SetFrameStrata("MEDIUM")
-    bar:SetFrameLevel(5)
+    -- Under MEDIUM, where Blizzard's buttons with no strata of their own sit at
+    -- UIParent's level (the queue eye an addon parks on the minimap): a bar
+    -- there covered them and took their clicks. High in LOW, so a bar laid on
+    -- the minimap (LOW, low levels) still draws over the map.
+    bar:SetFrameStrata("LOW")
+    bar:SetFrameLevel(100)
     bar:SetClampedToScreen(true)
     bar:SetMovable(true)
     bar:RegisterForDrag("LeftButton")

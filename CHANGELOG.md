@@ -4,6 +4,19 @@
 
 ---
 
+## 2026-12-13 — Datatexts : barres en strate LOW
+
+Capture de Cruzz : l'œil de recherche de groupe, qu'EllesmereUI pose au coin de la minimap, était sous la barre
+« Minimap ». L'œil (`QueueStatusButton`) n'a ni strate ni niveau à lui : MEDIUM, au niveau de UIParent. Nos barres
+étaient en MEDIUM niveau 5, donc au-dessus : elles le couvraient et prenaient ses clics.
+- **`Datatexts.lua`** : barres en LOW, niveau 100 (assez haut pour passer sur la minimap, LOW à bas niveau).
+  Créneaux, cadre de déplacement et bouton sécurisé suivent la barre.
+- Test : les barres en LOW, niveau ≥ 100.
+Tests : `--datatexts` 229 verts (les 2 nouveaux rouges sur le module de HEAD) ; GUI Forever 182, comme HEAD.
+Copié dans `_forever_` (`/reload` suffit).
+
+---
+
 ## 2026-12-12 — 2.21.0
 
 Release (« release commit ») du rappel de boissons et d'Auto equip, deux modules Forever. Mineure : fonctions
