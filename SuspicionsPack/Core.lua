@@ -11,7 +11,7 @@ local Perf = NS.Perf
 SP.Perf = Perf
 Perf.InstrumentAce(SP, "Core")
 local hooksecurefunc = Perf.HookFunc("Core")
-SP.VERSION = "2.21.0"
+SP.VERSION = "2.22.0"
 SP.DEBUG   = false   -- set true in-game with: /run SuspicionsPack.DEBUG = true
 
 --- Conditional debug print. Usage: SP:Debug("AutoBuy", "price=", total)
@@ -1615,7 +1615,9 @@ SP.Changelog = {
     -- someone reading the diff. What the player gets, in their words; the why
     -- belongs in CHANGELOG.md. Avoid "--" in the text: it shows up literally.
     ["2.22.0"] = {
+        { type = "new", text = "WoW: Forever: BiS Route knows which boss drops each Hyjal Summit and Barrow Deeps piece." },
         { type = "fix", text = "WoW: Forever: BiS Route only reminds you about reals on bosses that give them." },
+        { type = "fix", text = "Datatexts no longer cover the group finder eye on the minimap." },
     },
     ["2.21.0"] = {
         { type = "new", text = "WoW: Forever: Drink reminder tells you to buy drinks when you run low in town." },

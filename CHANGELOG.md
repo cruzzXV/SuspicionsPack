@@ -4,6 +4,15 @@
 
 ---
 
+## 2026-12-14 — 2.22.0
+
+Release (« tu peu poussé ») des sources des raids de phase 1, du rappel du réal boss par boss et des datatexts sous
+l'œil de recherche de groupe. Mineure : des données neuves. Version dans les trois .toc et `SP.VERSION`, entrée
+`SP.Changelog["2.22.0"]` (texte montré à Cruzz avant le tag), `.github/RELEASE_NOTES.md`. Le code est dans les
+commits précédents.
+
+---
+
 ## 2026-12-14 — BiS Route : le rappel du réal, boss par boss
 
 Demande de Cruzz (« check tout les boss qui drop vraiment des réals, kreeg le marteleur n'en donne pas »). Le rappel
