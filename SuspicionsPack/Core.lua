@@ -1614,6 +1614,9 @@ SP.Changelog = {
     -- Write these for someone opening the window to see what changed, not for
     -- someone reading the diff. What the player gets, in their words; the why
     -- belongs in CHANGELOG.md. Avoid "--" in the text: it shows up literally.
+    ["2.22.0"] = {
+        { type = "fix", text = "WoW: Forever: BiS Route only reminds you about reals on bosses that give them." },
+    },
     ["2.21.0"] = {
         { type = "new", text = "WoW: Forever: Drink reminder tells you to buy drinks when you run low in town." },
         { type = "new", text = "WoW: Forever: Auto equip puts on the Argent Dawn Commission in Scholomance and Stratholme." },
