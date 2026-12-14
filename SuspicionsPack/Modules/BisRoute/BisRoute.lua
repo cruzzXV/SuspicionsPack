@@ -2797,10 +2797,10 @@ local function NextDailyReset()
     return time() + left
 end
 
--- Whether this kill gives the day's real: the boss drops them here, its first kill today, the
--- wallet under the cap. Counted as given when it says yes, or when only the cap stops it.
+-- Whether this kill gives the day's reals: the boss gives some, its first kill today, the wallet
+-- under the cap. Counted as given when it says yes, or when only the cap stops it.
 local function RealDue(encounterID, mapID)
-    if not BR:GetDB().reals or not Route.DropsReals(mapID) then return false end
+    if not BR:GetDB().reals or Route.RealsOf(encounterID, mapID) == 0 then return false end
     local d = CharData()
     if type(d.reals) ~= "table" then d.reals = {} end
     local now = time()
@@ -3125,7 +3125,7 @@ function BR.PrintStatus()
         if resetAt > time() then killed = killed + 1 end
     end
     print(("  reals: %d / %d, %d bosses killed for one today, %s"):format(Wallet(REAL), CurrencyInfo(REAL).cap,
-        killed, not _issecretvalue(mapID) and Route.DropsReals(mapID) and "bosses here drop one" or "none here"))
+        killed, not _issecretvalue(mapID) and Route.DropsReals(mapID) and "some bosses here give them" or "none here"))
     local learned, shipped = 0, 0
     for _ in pairs(Prices()) do learned = learned + 1 end
     for _ in pairs(SP.BisRouteData.prices) do shipped = shipped + 1 end

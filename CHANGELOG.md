@@ -4,6 +4,35 @@
 
 ---
 
+## 2026-12-14 — BiS Route : le rappel du réal, boss par boss
+
+Demande de Cruzz (« check tout les boss qui drop vraiment des réals, kreeg le marteleur n'en donne pas »). Le rappel
+tombait sur tout boss d'un donjon de niveau ≥ 48 : Kreeg et les autres gardes de Dire Maul Nord, Zigris, les
+premiers boss de BRD, Alcaz Prison ; et Sunken Temple (niveau 45 dans nos données, 50-60 sur Forever) était oublié.
+- **La source** : les tableaux par donjon de Method.gg (« Tarnished Undermine Reals in WoW Forever », lus le
+  14 décembre), mêmes chiffres chez Epic Carry. Icy Veins ne met pas le réal dans les butins des boss, Mobalytics
+  et Conquest Capped disent seulement « tout boss 55+ ».
+- **`tests/forever_reals.json`** (nouveau, local) : par carte, les boss qui en donnent (et combien), ceux à 0, ceux
+  que Method ne donne pas (The Seven « unconfirmed », les invoqués, les rares, King Op, Alcaz Prison), aux noms de
+  DungeonEncounter.
+- **`tests/gen_bis_sources.js`** (local) : `--reals <fichier>|none` (par défaut le JSON). Chaque nom est cherché
+  dans la carte, toutes difficultés ; une rencontre de la carte absente du fichier, un nom introuvable ou un 0 dans
+  `reals` arrêtent le générateur.
+- **`Data.lua`** (régénéré) : `reals = { [carte] = { [rencontre] = réals } }`, 95 rencontres sur 8 donjons.
+- **`Route.lua`** : `Route.RealsOf(encounterID, mapID)` remplace la règle de niveau ; `DropsReals(mapID)` lit la
+  même table. **`BisRoute.lua`** : `RealDue` demande `RealsOf`. Statut : « some bosses here give them ».
+- **Page de réglages** : crédit « reals per boss from Method » sur la ligne des sources.
+- Sunken Temple : Method compte les paires (Morphaz & Hazzas, Dreamscythe & Weaver) pour un réal, le jeu a une
+  rencontre par dragon : les deux sont gardées, une des deux peut donc rappeler pour rien.
+Témoin : avec `--reals none`, le générateur redonne `Data.lua` de HEAD à l'octet près.
+Tests : `test_bis_route.lua` 803 verts (773 sur HEAD) ; les tests du kill passent par de vraies rencontres (ils
+utilisaient des numéros inventés que la règle de niveau laissait passer). 9 mutations rouges (dont l'ancienne règle,
+Kreeg à 1 dans les données, Sunken Temple retiré, Alcaz Prison remis), témoin vert ; le générateur refuse un boss
+oublié, un nom mal écrit, un 0. `--forever`, `--style`, `--secret`, `--release`, `--marks`, `--orphans` identiques à
+HEAD. Copié dans `_forever_` (`/reload` suffit).
+
+---
+
 ## 2026-12-14 — BiS Route : sources des raids de phase 1 (Hyjal Summit, The Barrow Deeps)
 
 Demande de Cruzz (« Oui, ajoute-les »), après la sim de la liste raid de phase 1 : 6 de ses 16 pièces n'avaient

@@ -57,7 +57,7 @@ GUI.RegisterPage{
         local c2 = page:Card("Good to know")
         c2:Note("wowsims.com/forever: Export > Link. Wowhead gear planner: the page's address, then pick the spec.")
         c2:Note("To sim the list: from the list menu, copy your gear into wowsims' Import > JSON and the list into the Batch tab's Import From Bags. Then Equip a result, Export > Link, and Update from a link.")
-        c2:Note("Item data from wowsims (MIT license). Drop chances from Icy Veins.")
+        c2:Note("Item data from wowsims (MIT license). Drop chances from Icy Veins, reals per boss from Method.")
 
         page:Finish()
     end,

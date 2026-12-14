@@ -4,6 +4,7 @@
 -- MIT: LICENSE in this folder) and Blizzard's game data, build 1.60.1.71346.
 -- Loot of Hyjal Summit and The Barrow Deeps: wowcalc.net and Icy Veins' Forever database.
 -- Drop chances: Icy Veins' World of Warcraft: Forever database (db.icy-veins.com/wow-forever).
+-- Reals per boss: Method.gg's tables (method.gg/wow-forever).
 -- Do not edit by hand: change the generator and run it again.
 
 local SP = SuspicionsPack
@@ -7782,6 +7783,19 @@ SP.BisRouteData = {
         [263564] = { 2000, 3339 },
         [263886] = { 5000, 3511 },
         [272561] = { 7500, 3600 },
+    },
+
+    -- [instance map] = { [encounter ID] = Tarnished Undermine Reals its boss gives, once a day }.
+    -- Only the bosses that give some.
+    reals = {
+        [109] = { [486] = 1, [487] = 1, [488] = 1, [490] = 1, [491] = 1, [492] = 1, [493] = 1, [2814] = 1, [2952] = 1, [2955] = 1, [2956] = 1, [2957] = 1, [2958] = 1, [2959] = 1, [3582] = 1, [3583] = 1, [3584] = 1, [3585] = 1, [3586] = 1, [3587] = 1, [3588] = 1, [3589] = 1 },
+        [229] = { [267] = 1, [268] = 1, [269] = 1, [270] = 1, [271] = 1, [273] = 1, [274] = 1, [275] = 3, [3062] = 1, [3063] = 1, [3068] = 1, [3069] = 3 },
+        [230] = { [232] = 1, [234] = 1, [235] = 1, [236] = 1, [237] = 1, [238] = 1, [239] = 1, [242] = 1, [244] = 1, [2790] = 2 },
+        [289] = { [2801] = 1, [2802] = 1, [2803] = 1, [2804] = 1, [2805] = 1, [2806] = 1, [2807] = 1, [2808] = 1, [2809] = 1, [2810] = 1, [2811] = 1, [2812] = 1, [2813] = 1 },
+        [329] = { [472] = 1, [474] = 1, [475] = 1, [476] = 1, [477] = 1, [478] = 1, [479] = 1, [480] = 1, [481] = 1, [482] = 1, [483] = 1, [484] = 2, [2797] = 1, [2798] = 1 },
+        [429] = { [343] = 1, [344] = 1, [345] = 1, [346] = 1, [347] = 1, [348] = 1, [349] = 1, [350] = 1, [361] = 1, [368] = 3, [2792] = 1 },
+        [2974] = { [3315] = 1, [3316] = 1, [3322] = 1, [3323] = 1, [3327] = 1, [3334] = 1, [3336] = 1 },
+        [3001] = { [3498] = 1, [3499] = 1, [3500] = 1, [3501] = 1, [3502] = 1, [3507] = 1 },
     },
 
     -- Drop chance per kill, in percent, before group loot rolls: "<itemID>\t<npc>=<percent>,...".
