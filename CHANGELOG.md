@@ -4,6 +4,38 @@
 
 ---
 
+## 2026-12-14 — BiS Route : sources des raids de phase 1 (Hyjal Summit, The Barrow Deeps)
+
+Demande de Cruzz (« Oui, ajoute-les »), après la sim de la liste raid de phase 1 : 6 de ses 16 pièces n'avaient
+pas de source dans BiS Route. wowsims a les objets des raids Forever (PR #1503) sans dire qui les lâche, les pages
+d'objets d'Icy Veins n'ont pas de « Dropped by », et le client Forever n'a pas de JournalEncounterItem.
+- **`tests/forever_raid_loot.json`** (nouveau, local) : boss par boss, les pièces de Hyjal Summit (13 boss) et
+  de The Barrow Deeps (5 boss ouverts, 213 paires objet/boss). Union des tables de wowcalc.net (noms rapprochés
+  des objets wowsims) et des tableaux « Drops » d'Icy Veins (IDs). PNJ d'Icy Veins, rencontres de DungeonEncounter.
+  Écartée : Valiant's Waistguard, que seul wowcalc met chez Ancient of Decay et que Pix Xizzix vend. Onyxia
+  n'y est pas : wowsims a ses sources depuis.
+- **`tests/gen_bis_sources.js`** (local) :
+  - `--raids <fichier>|none` (par défaut le JSON) : les pièces entrent dans la base comme une drop de raid
+    wowsims, une pièce que wowsims sait déjà lâcher dans cette zone garde la sienne. Les rencontres du fichier
+    rejoignent `ENCOUNTER_NPCS` : Priestess of the Eclipse = Anara Chillwind, The Restoration of Ala'ro =
+    Elder Minderel (sa ceinture s'appelle Waistband of Ala'ro), Council of Thorns sous Elder Sendariel.
+  - Le `ep.ts` propre à une spé est lu : wowsims y a déplacé les poids de l'ours (`feralbear/ep.ts`).
+  - Les tables du jeu se prennent avec `useHotfixes=true` : les rencontres de Hyjal n'existent qu'en hotfix.
+- **`tests/icyveins_drops.json`** (local) : 122 taux de plus, 4 boss de Hyjal et les 5 de Barrow Deeps (les
+  autres pages de Hyjal n'ont pas de colonne de chance).
+- **`Data.lua`** (régénéré) : wowsims 72db81e866a6 (13 décembre), build 1.60.1.71346. Hyjal (carte 2981) et
+  Barrow Deeps (carte 3052) en instances, leurs boss, 13 rencontres de Hyjal, crédit wowcalc dans l'en-tête.
+  La mise à jour de wowsims ajoute aussi les sources d'Onyxia et de quelques quêtes, et les poids de l'ours.
+  Barrow Deeps n'a pas de rencontre dans les tables du jeu : ses boss n'ont ni ordre ni kill suivi.
+- Pas couvert : les pièces T1 (The Spiritcaller's Rage, etc.) viennent de jetons dont la classe n'est pas connue.
+Témoin : le générateur inchangé redonne `Data.lua` de HEAD à l'octet près (prix de HEAD) ; avec le changement et
+`--raids none`, seule change la ligne de commentaire des taux. `git diff --stat` : 403 lignes ajoutées, 6 changées.
+Tests : `test_bis_route.lua` 773 verts (766 sur HEAD) ; les 7 nouveaux rouges sur le `Data.lua` de HEAD, 7
+mutations de données rouges, témoin vert. La liste raid de phase 1 décodée : 16 pièces sur 16 avec source.
+Copié dans `_forever_` (`/reload` suffit).
+
+---
+
 ## 2026-12-13 — Datatexts : barres en strate LOW
 
 Capture de Cruzz : l'œil de recherche de groupe, qu'EllesmereUI pose au coin de la minimap, était sous la barre
