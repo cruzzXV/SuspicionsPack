@@ -77,10 +77,8 @@ local function GetDB()
     return SP.GetDB().spellEffectAlpha
 end
 
--- True while our values are the ones in the CVars. Without it, Deactivate would
--- write "1"/"1" at every login for players who have the module switched off --
--- exactly the bug the db.enabled gate below was added to fix.
-local _applied = false
+local OPACITY, DISPLAY = "spellActivationOverlayOpacity", "displaySpellActivationOverlays"
+local originalOpacity, originalDisplay
 
 -- Reported: the opacity is wrong after login and only takes hold once the
 -- options window is opened and a slider nudged. Moving a slider calls the SAME
@@ -105,7 +103,7 @@ local _applied = false
 -- first, the globals as a fallback. Note the explicit range test -- 0 is TRUTHY
 -- in Lua and is exactly what these return when no spec is chosen, so `index and`
 -- would sail straight past it.
-local function ResolveSpecID()
+function SEA.ResolveSpecID()
     local getSpec = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization)
                     or _G.GetSpecialization
     local getInfo = (C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo)
@@ -122,7 +120,42 @@ end
 
 local function GetCVarValue(name)
     local get = (C_CVar and C_CVar.GetCVar) or _G.GetCVar
-    return get and get(name) or nil
+    local value = get and get(name)
+    if type(value) == "string" and tonumber(value) then return value end
+    return nil
+end
+
+-- A reload keeps the CVars we wrote but discards our locals. Keep the
+-- original pair outside exported profiles, as FastLoot does for auto-loot.
+local function ValidOriginal(name, value)
+    local n = type(value) == "string" and tonumber(value)
+    if n and n >= 0 and n <= 1 and (name ~= DISPLAY or n == 0 or n == 1) then return value end
+end
+
+-- 2.22.0 and older wrote both CVars without a backup and put "1" back on
+-- disable. A pair matching our own settings is theirs, not the player's:
+-- saving it would leave the overlays hidden for good once switched off.
+local function SeedOldBackup(db)
+    local saved = SP.GetGlobalDB()
+    if type(saved.overlayBackup) == "table" then return end
+    local current = tonumber(GetCVarValue(OPACITY))
+    if not current or GetCVarValue(DISPLAY) ~= (current > 0 and "1" or "0") then return end
+    local function Ours(pct)
+        return math.abs(current - math.max(0, math.min(100, pct)) / 100) <= 0.005
+    end
+    local ours = Ours(db.globalDefault or 100)
+    for _, pct in pairs(db.specs or {}) do ours = ours or Ours(pct) end
+    if ours then saved.overlayBackup = { [OPACITY] = "1", [DISPLAY] = "1" } end
+end
+
+local function Remember(name)
+    local current = ValidOriginal(name, GetCVarValue(name))
+    if not current then return nil end
+    local saved = SP.GetGlobalDB()
+    if type(saved.overlayBackup) ~= "table" then saved.overlayBackup = {} end
+    local original = ValidOriginal(name, saved.overlayBackup[name]) or current
+    saved.overlayBackup[name] = original
+    return original
 end
 
 -- Bounded, and deliberately not a ticker: if the spec has not resolved fifteen
@@ -132,15 +165,36 @@ local RETRY_DELAYS = { 1, 2, 4, 8 }
 
 local ApplyAlpha
 
+-- A newer request supersedes every retry or readback for an earlier slider
+-- position. Keep just one timer, and retire it on deactivation as well.
+local pending
+local function CancelPending()
+    if pending then
+        pending:Cancel()
+        pending = nil
+    end
+end
+
+local function Schedule(delay, fn)
+    local timer
+    timer = C_Timer.NewTimer(delay, function()
+        if pending ~= timer then return end
+        pending = nil
+        fn()
+    end)
+    pending = timer
+end
+
 -- Confirm the write actually took, once. `verified` stops this from recursing:
 -- the follow-up write is a last word, not a loop, because a CVar the client
 -- keeps refusing must not turn into an argument that runs all session.
-local function VerifyApplied(wanted)
-    C_Timer.After(2, function()
-        if not _applied then return end            -- switched off in the meantime
-        local got = tonumber(GetCVarValue("spellActivationOverlayOpacity"))
-        if got and math.abs(got - wanted) <= 0.005 then return end
-        ApplyAlpha(nil, true)
+local function VerifyApplied(wanted, display)
+    Schedule(2, function()
+        local got = tonumber(GetCVarValue(OPACITY))
+        if (originalOpacity and (not got or math.abs(got - wanted) > 0.005))
+           or (originalDisplay and GetCVarValue(DISPLAY) ~= display) then
+            ApplyAlpha(nil, true)
+        end
     end)
 end
 
@@ -148,18 +202,19 @@ end
 -- verified: true when this call IS the second-chance write, so it does not
 --           schedule another readback.
 function ApplyAlpha(attempt, verified)
+    CancelPending()
     local db = GetDB()
     -- Never write a CVar while switched off. AceAddon enables every module at
     -- login regardless of the user's setting, so an ungated write here silently
     -- overwrote the player's own Blizzard CVars every session.
     if not db or not db.enabled then return end
 
-    local specID = ResolveSpecID()
+    local specID = SEA.ResolveSpecID()
     if not specID then
         attempt = (attempt or 0) + 1
         local delay = RETRY_DELAYS[attempt]
         if delay then
-            C_Timer.After(delay, function() ApplyAlpha(attempt, verified) end)
+            Schedule(delay, function() ApplyAlpha(attempt, verified) end)
         end
         return
     end
@@ -167,21 +222,40 @@ function ApplyAlpha(attempt, verified)
     local val = (db.specs and db.specs[specID]) or db.globalDefault or 100
     val = math.max(0, math.min(100, val))
     local finalVal = val / 100
-    -- SetCVar expects strings (WoW Midnight compatibility)
-    SetCVar("spellActivationOverlayOpacity", tostring(finalVal))
-    SetCVar("displaySpellActivationOverlays", finalVal > 0 and "1" or "0")
-    _applied = true
-
-    if not verified then VerifyApplied(finalVal) end
+    local display = finalVal > 0 and "1" or "0"
+    -- Snapshot once per activation, before either write. Never override a
+    -- value we cannot put back when the user turns this module off.
+    SeedOldBackup(db)
+    originalOpacity = originalOpacity or Remember(OPACITY)
+    originalDisplay = originalDisplay or Remember(DISPLAY)
+    if originalOpacity then SetCVar(OPACITY, tostring(finalVal)) end
+    if originalDisplay then SetCVar(DISPLAY, display) end
+    if not verified and (originalOpacity or originalDisplay) then
+        VerifyApplied(finalVal, display)
+    end
 end
 
-local function RestoreAlpha()
-    if not _applied then return end
-    _applied = false
-    -- Restore defaults. Strings, not numbers: SetCVar expects strings on
-    -- Midnight, and the rest of this file already passes them that way.
-    SetCVar("spellActivationOverlayOpacity", "1")
-    SetCVar("displaySpellActivationOverlays", "1")
+local function RestoreOne(backup, name)
+    local value = ValidOriginal(name, backup[name])
+    if value then
+        if not GetCVarValue(name) then return end
+        SetCVar(name, value)
+    end
+    backup[name] = nil
+end
+
+-- A profile imported before /reload may already be off on the next login,
+-- in which case AceAddon never invokes Activate or Deactivate.
+function SEA.RestoreSaved()
+    CancelPending()
+    local saved = SP.GetGlobalDB()
+    local backup = saved.overlayBackup
+    if type(backup) == "table" then
+        RestoreOne(backup, OPACITY)
+        RestoreOne(backup, DISPLAY)
+        if not backup[OPACITY] and not backup[DISPLAY] then saved.overlayBackup = nil end
+    end
+    originalOpacity, originalDisplay = nil, nil
 end
 
 -- ============================================================
@@ -202,7 +276,7 @@ end
 function SEA:Deactivate()
     self:UnregisterEvent("PLAYER_SPECIALIZATION_CHANGED")
     self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-    RestoreAlpha()
+    SEA.RestoreSaved()
 end
 
 function SEA:OnSpecChanged()

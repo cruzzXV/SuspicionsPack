@@ -227,7 +227,11 @@ local function CheckCooldown(force)
     -- The settings are read live, so switching dungeons or raids off in the
     -- options applies at the next event, not the next zone.
     if not ((db.enabledInDungeons and inDungeon) or (db.enabledInRaids and inRaidCombat)) then
+        if not readyShown and not onCD and not force then return end
+        onCD = false
         readyShown = false
+        CancelDisplayTimer()
+        CancelCDTimer()
         if frame then frame:Hide() end
         return
     end
@@ -240,6 +244,7 @@ local function CheckCooldown(force)
         onCD = false
         readyShown = false
         CancelDisplayTimer()
+        CancelCDTimer()
         if frame then frame:Hide() end
         return
     end
@@ -260,6 +265,7 @@ local function CheckCooldown(force)
         end
         onCD = false
         readyShown = true
+        CancelCDTimer()
         CancelDisplayTimer()
         BuildFrame()
         PotionAlert:ApplySettings()
@@ -341,7 +347,9 @@ end
 -- Nothing tracked in the bags: nothing whose cooldown could have moved.
 -- Not forced: while it is ready, only a change (drinking it) matters here.
 function PotionAlert:OnBagCooldown()
-    if onCD or owned[1] == nil then return end
+    -- Expiry can run before the client clears the cooldown. Once the timer
+    -- is gone the next event must be allowed to notice availability.
+    if (onCD and cdTimer) or owned[1] == nil then return end
     CheckCooldown(false)
 end
 
@@ -350,7 +358,7 @@ end
 -- otherwise re-check, which also clears the state when the last one is gone.
 function PotionAlert:OnBagContents()
     RefreshOwned()
-    if onCD and owned[1] ~= nil then return end
+    if onCD and cdTimer and owned[1] ~= nil then return end
     CheckCooldown(false)
 end
 

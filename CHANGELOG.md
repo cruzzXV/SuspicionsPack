@@ -4,6 +4,63 @@
 
 ---
 
+## 2026-12-23 — 2.22.1
+
+Revue Retail et Forever sur la base de `1f652b5`. Les trois fichiers .toc, `SP.VERSION`,
+`SP.Changelog` dans `Core.lua` et `.github/RELEASE_NOTES.md` sont alignés pour le tag `v2.22.1`.
+
+### Achats
+
+- `Core/Commodity.lua` (nouveau, chargé avant les modules), `AutoBuy.lua` et `CraftShopper.lua`
+  partagent la confirmation à l'hôtel des ventes. Les deux modules pouvaient interpréter le même
+  prix. Au clic, on revérifie l'objet, la quantité, le besoin et l'or disponible avec le total en cuivre.
+  Une commande déjà envoyée reste réservée jusqu'au résultat ou au délai de 15 secondes, même après
+  fermeture. Aucun nouvel achat automatique en cas de réponse manquante.
+- `AutoBuy.lua` et `Pages/AutoBuy.lua` contrôlent les quantités. Une quantité d'achat de zéro
+  complète le stock jusqu'au seuil. Chez le marchand, les offres nécessitant une monnaie supplémentaire
+  et celles qui ne sont pas achetables sont ignorées. Lecture via `C_MerchantFrame` et `C_Item`.
+  Sur 26 articles activés, 100 emplacements et 20 offres, les lectures passent de 2 600 à 100 pour
+  les sacs et de 464 à 20 pour les offres. Le clic de confirmation garde son propre relevé de stock.
+- `CraftShopper.lua` déduit les achats en attente du besoin qui évolue, regroupe les actualisations
+  et réutilise les éléments graphiques. Une deuxième demande de prix réutilise aussi la fenêtre commune.
+
+### Profils et automatisations
+
+- `Core/Module.lua`, `AutoInvite.lua`, `Automation.lua` et `Pages/GroupInvitations.lua` prennent
+  le royaume en compte pour reconnaître un ami ou un membre de guilde. Une nouvelle invitation
+  invalide l'acceptation différée de la précédente. Les actions différées vérifient l'état du module.
+  La barre des sacs retrouve son parent, sa visibilité et son opacité, après combat si nécessaire.
+- `Pages/Home.lua`, `Core/Migration.lua` et `Core/Shell.lua` contrôlent les données avant
+  d'appliquer le profil, récupèrent les marqueurs de migration mal formés et rafraîchissent les lignes
+  d'Auto Release. Les listes importées de zones, mots-clés et barres remplacent les précédentes.
+  Limites de 64 Kio pour le texte, 512 Kio pour les données sérialisées et 16 niveaux de tables.
+  À l'import, le contrôle des 512 Kio intervient après décompression.
+- `AutoRelease.lua` annule les anciens délais et revérifie la mort, la zone et le profil avant
+  libération. `PotionAlert.lua` récupère si le client fournit le nouveau temps de recharge en retard.
+- `SpellEffectAlpha.lua` (module et page) et `Core.lua` préservent les deux réglages d'origine
+  lors d'un /reload et les rétablissent à la désactivation. Les changements rapides du curseur
+  partagent une seule vérification différée. Les versions jusqu'à 2.22.0 ne gardaient aucune sauvegarde :
+  à la première connexion après la mise à jour, une paire égale à nos propres réglages n'est pas prise pour
+  celle du joueur. Sans cela, désactiver le module après un réglage à 0 % laissait les effets masqués.
+- `Core/Module.lua`, `Core.lua` et `ClassIcons.lua` évitent la double désactivation sous AceAddon,
+  réutilisent les notifications et arrêtent l'écoute du chargement après l'inscription des icônes.
+
+### Forever
+
+- `AutoEquip.lua` vérifie la carte et l'objet sauvegardé avant un changement de bijou différé.
+  `BisRoute.lua` annule les rappels devenus caducs quand le joueur change de zone ou désactive le module.
+- `Datatexts.lua` évite une deuxième mise à jour des fournisseurs quand la disposition vient de les
+  actualiser. La mise à jour immédiate reste active quand la disposition doit attendre la fin du combat.
+
+### Vérifications hors jeu
+
+36 modes réussis sous LuaJIT, 6 840 assertions, 151 sources Lua du projet analysées et paquet local de
+272 fichiers contrôlé. Dans le banc local, `tests/counter_review.py` vérifie huit témoins puis détecte
+les 25 régressions réintroduites séparément, chacune par l'échec attendu. La validation en jeu des
+événements serveur, des actions protégées et des performances réelles reste à faire.
+
+---
+
 ## 2026-12-14 — 2.22.0
 
 Release (« tu peu poussé ») des sources des raids de phase 1, du rappel du réal boss par boss et des datatexts sous

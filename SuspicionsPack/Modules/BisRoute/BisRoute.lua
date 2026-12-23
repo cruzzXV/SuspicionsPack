@@ -92,6 +92,7 @@ end
 -- State
 -- ============================================================
 local active = false
+local generation = 0   -- invalidates delayed work on shutdown, even if switched straight back on
 local route           -- the active list's route, or nil
 local routeFor        -- the list table it was built for
 local settled = false -- the bags have been read once since login: the route was rebuilt then
@@ -2465,7 +2466,6 @@ local function BuildBanner()
     banner:Hide()
 end
 
-local shownAt = 0
 -- The banner, filled: an icon, a small head, a name, a line under it. It fades out after `hold`
 -- seconds; `shine`: the loot toast's glow and sweep.
 local function Present(icon, head, headColor, name, nameColor, sub, sound, hold, shine)
@@ -2483,10 +2483,11 @@ local function Present(icon, head, headColor, name, nameColor, sub, sound, hold,
     banner:SetAlpha(0)
     banner:Show()
     banner:SetScript("OnUpdate", SP.Perf.Wrap("BisRoute", "banner OnUpdate", Animate))
-    local at = GetTime()
-    shownAt = at
+    -- Two banners can be shown in the same frame and share the same GetTime().
+    banner.shown = (banner.shown or 0) + 1
+    local shown = banner.shown
     C_Timer.After(hold, function()
-        if shownAt == at and banner and banner:IsShown() then
+        if banner.shown == shown and banner:IsShown() then
             banner.outAt = banner.t
             banner:SetScript("OnUpdate", SP.Perf.Wrap("BisRoute", "banner OnUpdate", Animate))
         end
@@ -2702,12 +2703,13 @@ function BR.ShowBanners()
         if list.items[s] then slot, id = s, list.items[s].id; break end
     end
     if not id then return end
+    local preview = generation
     ShowBanner(id, "BiS in the loot", FT.gold, SlotName(slot, id) .. " · " .. ListLabel(list), nil, true)
     C_Timer.After(4, function()
-        ShowBanner(id, "Good alternative", GREEN, SlotName(slot, id))
+        if generation == preview then ShowBanner(id, "Good alternative", GREEN, SlotName(slot, id)) end
     end)
-    C_Timer.After(8, function() ShowComplete(list) end)
-    C_Timer.After(12, function() NoDrop.Show({ id }) end)
+    C_Timer.After(8, function() if generation == preview then ShowComplete(list) end end)
+    C_Timer.After(12, function() if generation == preview then NoDrop.Show({ id }) end end)
 end
 
 -- What a dropped item is to the active list: "bis", "alt" with the alternative, or nil.
@@ -2842,12 +2844,12 @@ end
 
 local heardAt = {}   -- [encounterID] = GetTime() of its kill
 
-local function Killed(encounterID, encounterName, units)
+local function Killed(encounterID, encounterName, units, originMap)
     local now = GetTime()
     if heardAt[encounterID] and now - heardAt[encounterID] < 10 then return end
-    heardAt[encounterID] = now
     local here = Here()
-    if not here then return end
+    if not here or (originMap and originMap ~= here.map) then return end
+    heardAt[encounterID] = now
     local npcs = KilledNpcs(encounterID, units)
 
     -- The run: another instance's, or one left too long ago, is over.
@@ -2892,7 +2894,12 @@ function BR:OnBossKill(event, encounterID, encounterName, _, _, success, units)
         if _issecretvalue(success) or (success ~= 1 and success ~= true) then return end
         Killed(encounterID, encounterName, units)
     else
-        C_Timer.After(1, function() Killed(encounterID, encounterName, nil) end)
+        local originMap = select(8, GetInstanceInfo())
+        if _issecretvalue(originMap) or type(originMap) ~= "number" then return end
+        local pending = generation
+        C_Timer.After(1, function()
+            if generation == pending then Killed(encounterID, encounterName, nil, originMap) end
+        end)
     end
 end
 
@@ -3097,6 +3104,9 @@ end
 
 function BR:Deactivate()
     active = false
+    generation = generation + 1
+    NoDrop.wait = nil
+    if NoDrop.frame then NoDrop.frame:Hide() end
     if BR.Marks then BR.Marks.Deactivate() end
     if win then win:Hide() end
     if reminder then reminder:Hide() end

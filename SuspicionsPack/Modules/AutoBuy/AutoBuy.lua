@@ -86,17 +86,20 @@ local function GetReagentQualityIconMarkup(itemID)
     return CreateAtlasMarkup(qualityInfo.iconSmall, 28, 28)
 end
 
-local function GetBagCount(id)
-    local count = 0
+-- One snapshot per list or vendor visit. Take it only when the first
+-- enabled preset actually needs a count. Confirmation uses a fresh one.
+local function GetBagCount(id, counts)
+    if counts.scanned then return counts[id] or 0 end
     for bag = 0, 4 do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.itemID == id then
-                count = count + (info.stackCount or 1)
+            if info and info.itemID then
+                counts[info.itemID] = (counts[info.itemID] or 0) + (info.stackCount or 1)
             end
         end
     end
-    return count
+    counts.scanned = true
+    return counts[id] or 0
 end
 
 local function ResolveItemID(preset, entry)
@@ -107,81 +110,81 @@ local function ResolveItemID(preset, entry)
     return preset.id
 end
 
--- minQty: trigger threshold — only buy if bags are below this.
--- buyQty: purchase amount — how many to actually buy when triggered; 0 buys
--- exactly the shortfall, as the auction house list does (BuildBuyList) and as
--- the page's Buy quantity box says. The vendor path used to buy nothing at 0,
--- the value every preset ships with.
-local function DoBuy(id, minQty, buyQty)
-    local have = GetBagCount(id)
-    if have >= minQty then return end
-    local need = buyQty
-    if need == 0 then need = minQty - have end
-    if need <= 0 then return end
-    local numItems = GetMerchantNumItems()
-    for i = 1, numItems do
-        if GetMerchantItemID(i) == id then
-            -- GetMerchantItemInfo returns, in order:
-            --   name, texture, price, quantity, numAvailable,
-            --   isPurchasable, isUsable, extendedCost, currencyID, spellID
-            -- `quantity` (4th) is the vendor's batch size, `numAvailable` (5th)
-            -- is remaining stock in items (-1 = unlimited).
-            -- The old code read the 7th return (isUsable, a boolean) as the
-            -- stack size, so math.min() threw and aborted the whole pass.
-            local _, _, _, batchSize, numAvailable = GetMerchantItemInfo(i)
+-- Same bounds as the options page. Corrupt character data must never feed
+-- an unbounded vendor loop or a fractional quantity to the auction house.
+local function ValidQty(n)
+    return type(n) == "number" and n >= 0 and n <= 9999 and n == math.floor(n)
+end
 
-            -- 0 is truthy in Lua, so `batchSize or 1` would leave a 0 in place
-            -- and math.min(0, need) would stop `need` ever decreasing -> the
-            -- while loop below would spin forever and freeze the client.
-            if batchSize == nil or batchSize < 1 then batchSize = 1 end
+local function Order(entry, preset, counts)
+    if type(entry) ~= "table" or entry.enabled ~= true then return end
+    local threshold, amount = entry.quantity, entry.buyQty
+    if threshold == nil then threshold = preset.buy end
+    if amount == nil then amount = preset.buy end
+    if not ValidQty(threshold) or not ValidQty(amount) or threshold == 0 then return end
+    local id = ResolveItemID(preset, entry)
+    local have = GetBagCount(id, counts)
+    if have >= threshold then return end
+    if amount == 0 then amount = threshold - have end
+    return id, amount, have, threshold
+end
 
-            -- numAvailable is in items, not batches.
-            if numAvailable and numAvailable >= 0 and need > numAvailable then
-                need = numAvailable
-            end
-
-            -- BuyMerchantItem's quantity is in individual items, and the per-call
-            -- cap is GetMerchantItemMaxStack -- not the batch size. Capping at
-            -- batchSize (1 for most consumables) would issue one server call per
-            -- item and trip the purchase throttle on any large order.
-            local maxPerCall = GetMerchantItemMaxStack and GetMerchantItemMaxStack(i)
-            if type(maxPerCall) ~= "number" or maxPerCall < 1 then
-                maxPerCall = batchSize
-            end
-
-            while need > 0 do
-                local toBuy = math.min(maxPerCall, need)
-                BuyMerchantItem(i, toBuy)
-                need = need - toBuy
-            end
-            return
-        end
+-- The modern merchant API returns a record. Retain the old tuple only on
+-- clients without the namespaced API. Never spend an additional currency.
+local function DoBuy(i, need)
+    local batchSize, stock, purchasable, extra
+    if C_MerchantFrame and C_MerchantFrame.GetItemInfo then
+        local info = C_MerchantFrame.GetItemInfo(i)
+        if not info then return end
+        batchSize, stock = info.stackCount, info.numAvailable
+        purchasable, extra = info.isPurchasable, info.hasExtendedCost
+    elseif GetMerchantItemInfo then
+        local _, _, _, batch, available, allowed, _, cost = GetMerchantItemInfo(i)
+        batchSize, stock, purchasable, extra = batch, available, allowed, cost
+    else
+        return
+    end
+    if purchasable == false or extra then return end
+    if stock and stock >= 0 then need = math.min(need, stock) end
+    -- BuyMerchantItem takes individual items, capped by the merchant stack.
+    local limit = GetMerchantItemMaxStack and GetMerchantItemMaxStack(i)
+    if type(limit) ~= "number" or limit < 1 then
+        limit = math.max(1, batchSize or 1)
+    end
+    while need > 0 do
+        local amount = math.min(limit, need)
+        BuyMerchantItem(i, amount)
+        need = need - amount
     end
 end
 
--- Returns [{ itemID, need, have, target, name }]
--- need   = buyQty (how many to purchase)
--- target = minQty (trigger threshold shown in the UI)
+-- Refresh one row in place, both when building the list and at confirmation.
+-- Other rows can have outstanding purchases that must not be reset.
+local function UpdateOrder(preset, db, counts, row)
+    if not db or not db.enabled or type(db.items) ~= "table" then return end
+    local id, qty, have, threshold = Order(db.items[preset.id], preset, counts)
+    if not id then return end
+    row = row or { preset = preset }
+    row.itemID, row.need, row.have, row.target = id, qty, have, threshold
+    row.name = C_Item.GetItemInfo(id) or preset.name or ("Item " .. id)
+    return row
+end
+
+local function Recheck(row, qty)
+    local id = row.itemID
+    if not UpdateOrder(row.preset, GetDB(), {}, row) then
+        row.hidden = true
+        return false
+    end
+    return row.itemID == id and row.need == qty
+end
+
 local function BuildBuyList()
     local db  = GetDB()
-    local out = {}
-    for _, item in ipairs(AutoBuy.PresetItems) do
-        local entry = db.items and db.items[item.id]
-        if entry and entry.enabled then
-            local buyID  = ResolveItemID(item, entry)
-            local minQty = entry.quantity or item.buy   -- trigger threshold
-            local buyQty = entry.buyQty   or item.buy   -- purchase amount
-            local have   = GetBagCount(buyID)
-            -- buyQty=0 means "fill to threshold" — buy exactly the deficit
-            if buyQty == 0 then buyQty = minQty - have end
-            if have < minQty then
-                -- Prefer the live game name (reflects actual quality tier) over preset fallback
-                local name = GetItemInfo(buyID) or item.name or ("Item " .. buyID)
-                -- qualityTier: 1 = base, 2 = higher tier (nil when no q2 variant exists)
-                local qualityTier = item.q2 and (entry.quality or 2) or nil
-                table.insert(out, { itemID = buyID, need = buyQty, have = have, target = minQty, name = name, qualityTier = qualityTier })
-            end
-        end
+    local out, counts = {}, {}
+    for _, preset in ipairs(AutoBuy.PresetItems) do
+        local row = UpdateOrder(preset, db, counts)
+        if row then out[#out + 1] = row end
     end
     return out
 end
@@ -190,332 +193,20 @@ end
 -- State
 -- ============================================================
 local items            = {}    -- current buy list (same shape as BuildBuyList output + .hidden)
-local pendingBuy       = nil   -- active commodity purchase (pricing or confirm waiting)
-local lastBuyID        = nil   -- itemID being purchased right now
-local lastPurchaseInfo = nil   -- { name, need, total } stored at confirm time for the toast
-
-local purchaseErrorCodes = {
-    [Enum.AuctionHouseError.NotEnoughMoney] = true,
-    [Enum.AuctionHouseError.ItemNotFound]   = true,
-}
-
--- Forward declarations
+local pendingShow
+local Commodity = SP.Commodity
 local RefreshList
-local ShowIfNeeded
 
--- ============================================================
--- Aux raw event frame
--- ============================================================
-local function GetAux()
-    if AutoBuy._aux then return AutoBuy._aux end
-    local a = CreateFrame("Frame")
-    a:SetScript("OnEvent", SP.Perf.WrapEvent("AutoBuy", function(_, event, arg1, arg2)
-        if event == "COMMODITY_PRICE_UPDATED" then
-            if pendingBuy and pendingBuy.OnPrice then
-                -- Wrap in pcall: a nil-total Lua error here would leave the popup frozen
-                local ok, err = pcall(pendingBuy.OnPrice, arg1, arg2)
-                if not ok then
-                    -- Error in OnPrice → treat as failure so the popup recovers
-                    if pendingBuy and pendingBuy.OnFail then pendingBuy.OnFail() end
-                end
-            end
-
-        elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
-            a:UnregisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
-            a:UnregisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-            a:UnregisterEvent("COMMODITY_PURCHASE_FAILED")
-            local id = lastBuyID
-            lastBuyID = nil
-            if id then
-                local purchasedItem = nil
-                for _, it in ipairs(items) do
-                    if it.itemID == id then
-                        purchasedItem = it
-                        it.have      = it.have + it.need  -- optimistic update for display
-                        it.purchased = true
-                        break
-                    end
-                end
-                -- Toast notification
-                if lastPurchaseInfo then
-                    local info = lastPurchaseInfo
-                    local priceStr = info.total and GetMoneyString(info.total) or "?"
-                    UIErrorsFrame:AddMessage(
-                        info.name .. " purchased ×" .. info.need .. " for " .. priceStr,
-                        SP.Theme.accent[1], SP.Theme.accent[2], SP.Theme.accent[3], 1)
-                    lastPurchaseInfo = nil
-                end
-                -- Show green qty briefly, then hide the row
-                if AutoBuy._listFrame then RefreshList() end
-                if purchasedItem then
-                    C_Timer.After(2, function()
-                        purchasedItem.hidden    = true
-                        purchasedItem.purchased = nil
-                        if AutoBuy._listFrame then RefreshList() end
-                    end)
-                end
-            end
-
-        elseif event == "COMMODITY_PURCHASE_FAILED"
-            or (event == "AUCTION_HOUSE_SHOW_ERROR" and purchaseErrorCodes[arg1]) then
-            lastBuyID = nil
-            a:UnregisterEvent("COMMODITY_PRICE_UPDATED")
-            a:UnregisterEvent("COMMODITY_PURCHASE_FAILED")
-            a:UnregisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
-            a:UnregisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-            if pendingBuy and pendingBuy.OnFail then pendingBuy.OnFail() end
-        end
-    end))
-    AutoBuy._aux = a
-    return a
-end
-
-local function UnregisterAllAux()
-    if not AutoBuy._aux then return end
-    AutoBuy._aux:UnregisterEvent("COMMODITY_PRICE_UPDATED")
-    AutoBuy._aux:UnregisterEvent("COMMODITY_PURCHASE_FAILED")
-    AutoBuy._aux:UnregisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
-    AutoBuy._aux:UnregisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-end
-
--- ============================================================
--- Per-item confirm popup
--- ============================================================
-local function ShowBuyPopup(item, buyBtn)
-    if pendingBuy then return end
-    buyBtn:Disable()
-
-    local T = SP.Theme
-
-    local popup = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    popup:SetSize(300, 160)
-    popup:SetPoint("TOP", UIParent, "TOP", 0, -200)
-    popup:SetFrameStrata("TOOLTIP")
-    popup:EnableMouse(true)
-    popup:SetMovable(true)
-    popup:RegisterForDrag("LeftButton")
-    popup:SetScript("OnDragStart", popup.StartMoving)
-    popup:SetScript("OnDragStop",  popup.StopMovingOrSizing)
-    popup:SetBackdrop({ bgFile = BLANK, edgeFile = BLANK, edgeSize = 1 })
-    popup:SetBackdropColor(T.bgDark[1], T.bgDark[2], T.bgDark[3], 0.97)
-    popup:SetBackdropBorderColor(T.border[1], T.border[2], T.border[3], 1)
-
-    -- Title bar
-    local titleBar = CreateFrame("Frame", nil, popup, "BackdropTemplate")
-    titleBar:SetHeight(28)
-    titleBar:SetPoint("TOPLEFT",  popup, "TOPLEFT",  0, 0)
-    titleBar:SetPoint("TOPRIGHT", popup, "TOPRIGHT", 0, 0)
-    titleBar:SetBackdrop({ bgFile = BLANK, edgeFile = BLANK, edgeSize = 1 })
-    titleBar:SetBackdropColor(T.bgMedium[1], T.bgMedium[2], T.bgMedium[3], 1)
-    titleBar:SetBackdropBorderColor(T.border[1], T.border[2], T.border[3], 1)
-
-    local accentLine = titleBar:CreateTexture(nil, "OVERLAY")
-    accentLine:SetHeight(2)
-    accentLine:SetPoint("BOTTOMLEFT",  titleBar, "BOTTOMLEFT",  0, 0)
-    accentLine:SetPoint("BOTTOMRIGHT", titleBar, "BOTTOMRIGHT", 0, 0)
-    accentLine:SetTexture(BLANK)
-    accentLine:SetVertexColor(T.accent[1], T.accent[2], T.accent[3], 0.85)
-
-    local _accentHex = string.format("%02x%02x%02x",
-        math.floor(T.accent[1] * 255),
-        math.floor(T.accent[2] * 255),
-        math.floor(T.accent[3] * 255))
-
-    local titleFS = titleBar:CreateFontString(nil, "OVERLAY")
-    titleFS:SetFont(FONT, 12, "")
-    titleFS:SetPoint("LEFT", titleBar, "LEFT", 10, 0)
-    titleFS:SetTextColor(1, 1, 1, 1)
-    titleFS:SetText("|cff".._accentHex.."Auto|r|cffffffffBuy|r — Confirm")
-
-    local closeFS_dim  = "|cff666666×|r"
-    local closeFS_high = "|cffffffff×|r"
-    local closeBtn = CreateFrame("Button", nil, titleBar)
-    closeBtn:SetSize(22, 22)
-    closeBtn:SetPoint("RIGHT", titleBar, "RIGHT", -5, 0)
-    local closeTxt = closeBtn:CreateFontString(nil, "OVERLAY")
-    closeTxt:SetFont(FONT, 15, "")
-    closeTxt:SetText(closeFS_dim)
-    closeTxt:SetAllPoints()
-
-    -- Body
-    local bodyText = popup:CreateFontString(nil, "OVERLAY")
-    bodyText:SetFont(FONT, 11, "")
-    bodyText:SetPoint("TOP", popup, "TOP", 0, -44)
-    bodyText:SetJustifyH("CENTER")
-    bodyText:SetTextColor(0.9, 0.9, 0.9, 1)
-    bodyText:SetText("Fetching price from server…")
-
-    local timerFS = popup:CreateFontString(nil, "OVERLAY")
-    timerFS:SetFont(FONT, 10, "")
-    timerFS:SetPoint("TOP", bodyText, "BOTTOM", 0, -8)
-    timerFS:SetJustifyH("CENTER")
-    timerFS:SetTextColor(0.45, 0.45, 0.45, 1)
-
-    local spinner = CreateFrame("Frame", nil, popup, "LoadingSpinnerTemplate")
-    spinner:SetPoint("TOP", popup, "TOP", 0, -30)
-    spinner:SetSize(20, 20)
-    spinner:Show()
-
-    -- Buy Now (success green)
-    local confirmBtn = CreateFrame("Button", nil, popup, "BackdropTemplate")
-    confirmBtn:SetSize(130, 26)
-    confirmBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 10, 12)
-    confirmBtn:SetBackdrop({ bgFile = BLANK, edgeFile = BLANK, edgeSize = 1 })
-    confirmBtn:SetBackdropColor(T.success[1] * 0.18, T.success[2] * 0.18, T.success[3] * 0.18, 0.9)
-    confirmBtn:SetBackdropBorderColor(T.success[1], T.success[2], T.success[3], 0.55)
-    local confirmFS = confirmBtn:CreateFontString(nil, "OVERLAY")
-    confirmFS:SetFont(FONT, 11, "")
-    confirmFS:SetTextColor(T.success[1], T.success[2], T.success[3], 0.35)
-    confirmFS:SetText("Buy Now")
-    confirmFS:SetAllPoints()
-    confirmFS:SetJustifyH("CENTER")
-    confirmBtn:SetScript("OnEnter", function(self)
-        if not self:IsEnabled() then return end
-        self:SetBackdropBorderColor(T.success[1], T.success[2], T.success[3], 1)
-        self:SetBackdropColor(T.success[1] * 0.28, T.success[2] * 0.28, T.success[3] * 0.28, 0.9)
-        confirmFS:SetTextColor(1, 1, 1, 1)
+local function Purchased(item, qty)
+    item.have = item.have + qty
+    item.purchased = true
+    local list = items
+    C_Timer.After(2, function()
+        if list ~= items then return end
+        item.hidden = true
+        item.purchased = nil
+        RefreshList()
     end)
-    confirmBtn:SetScript("OnLeave", function(self)
-        self:SetBackdropBorderColor(T.success[1], T.success[2], T.success[3], 0.55)
-        self:SetBackdropColor(T.success[1] * 0.18, T.success[2] * 0.18, T.success[3] * 0.18, 0.9)
-        confirmFS:SetTextColor(T.success[1], T.success[2], T.success[3], 1)
-    end)
-    confirmBtn:Disable()
-
-    -- Cancel
-    local cancelBtn = CreateFrame("Button", nil, popup, "BackdropTemplate")
-    cancelBtn:SetSize(130, 26)
-    cancelBtn:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -10, 12)
-    cancelBtn:SetBackdrop({ bgFile = BLANK, edgeFile = BLANK, edgeSize = 1 })
-    cancelBtn:SetBackdropColor(T.bgMedium[1], T.bgMedium[2], T.bgMedium[3], 0.9)
-    cancelBtn:SetBackdropBorderColor(T.border[1], T.border[2], T.border[3], 0.7)
-    local cancelFS = cancelBtn:CreateFontString(nil, "OVERLAY")
-    cancelFS:SetFont(FONT, 11, "")
-    cancelFS:SetTextColor(0.75, 0.75, 0.75, 1)
-    cancelFS:SetText(CANCEL)
-    cancelFS:SetAllPoints()
-    cancelFS:SetJustifyH("CENTER")
-    cancelBtn:SetScript("OnEnter", function(self)
-        self:SetBackdropBorderColor(T.border[1]+0.1, T.border[2]+0.1, T.border[3]+0.1, 1)
-        cancelFS:SetTextColor(1, 1, 1, 1)
-    end)
-    cancelBtn:SetScript("OnLeave", function(self)
-        self:SetBackdropBorderColor(T.border[1], T.border[2], T.border[3], 0.7)
-        cancelFS:SetTextColor(0.75, 0.75, 0.75, 1)
-    end)
-
-    closeBtn:SetScript("OnClick",  function() cancelBtn:Click() end)
-    closeBtn:SetScript("OnEnter",  function() closeTxt:SetText(closeFS_high) end)
-    closeBtn:SetScript("OnLeave",  function() closeTxt:SetText(closeFS_dim) end)
-
-    -- 15-second countdown
-    local remaining = 15
-    timerFS:SetText(("Timeout: %ds"):format(remaining))
-    local ticker = C_Timer.NewTicker(1, function()
-        remaining = remaining - 1
-        if remaining <= 0 then
-            cancelBtn:Click()
-        else
-            timerFS:SetText(("Timeout: %ds"):format(remaining))
-        end
-    end)
-
-    local confirmedTotal = nil  -- set when price arrives, read at confirm time
-
-    -- keepPurchaseEvents=true → called from confirm path; keep SUCCEEDED/FAILED registered
-    -- keepPurchaseEvents=nil  → called from cancel/timeout; unregister everything
-    local function Cleanup(keepPurchaseEvents)
-        ticker:Cancel()
-        popup:Hide()
-        pendingBuy = nil
-        buyBtn:Enable()
-        if keepPurchaseEvents then
-            -- Only drop the pricing event; result events must stay alive
-            if AutoBuy._aux then
-                AutoBuy._aux:UnregisterEvent("COMMODITY_PRICE_UPDATED")
-            end
-        else
-            UnregisterAllAux()
-        end
-        -- refresh so other buy buttons re-enable
-        if AutoBuy._listFrame then RefreshList() end
-    end
-
-    confirmBtn:SetScript("OnClick", function()
-        local aux = GetAux()
-        aux:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
-        aux:RegisterEvent("COMMODITY_PURCHASE_FAILED")
-        aux:RegisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-        lastBuyID = item.itemID
-        lastPurchaseInfo = {
-            name  = item.name or ("Item " .. item.itemID),
-            need  = item.need,
-            total = confirmedTotal,
-        }
-        C_AuctionHouse.ConfirmCommoditiesPurchase(item.itemID, item.need)
-        Cleanup(true)  -- close popup but keep purchase result events alive
-    end)
-
-    cancelBtn:SetScript("OnClick", function()
-        -- Guard: CancelCommoditiesPurchase errors if the AH is already closed
-        if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
-            C_AuctionHouse.CancelCommoditiesPurchase()
-        end
-        Cleanup()
-    end)
-
-    pendingBuy = {
-        Cleanup = Cleanup,   -- exposed so OnAuctionHouseClosed can cancel gracefully
-        OnPrice = function(_, total)
-            -- COMMODITY_PRICE_UPDATED fires as (unitPrice, totalPrice).
-            -- arg1 = unit price (ignored), arg2 = total price → captured as 'total'.
-            GetAux():UnregisterEvent("COMMODITY_PRICE_UPDATED")
-            spinner:Hide()
-            if not total or total == 0 then
-                -- No price = item not listed on AH
-                bodyText:SetText("|cffff8800Not listed on AH|r")
-                timerFS:SetText("No current listings found")
-                ticker:Cancel()
-                confirmBtn:Hide()
-                cancelFS:SetText(CLOSE)
-                cancelBtn:ClearAllPoints()
-                cancelBtn:SetPoint("BOTTOM", popup, "BOTTOM", 0, 12)
-                pendingBuy = nil
-                buyBtn:Enable()
-                return
-            end
-            local money = GetMoney()
-            if money < total then
-                local short = GetMoneyString(total - money)
-                bodyText:SetText("|cffff4444Not enough gold!\nShort by: " .. short .. "|r")
-                confirmBtn:Hide()
-                cancelFS:SetText(CLOSE)
-                cancelBtn:ClearAllPoints()
-                cancelBtn:SetPoint("BOTTOM", popup, "BOTTOM", 0, 12)
-            else
-                local name        = item.name or ("Item " .. item.itemID)
-                local qualityIcon = GetReagentQualityIconMarkup(item.itemID)
-                if qualityIcon ~= "" then name = name .. " " .. qualityIcon end
-                bodyText:SetText(("%s |cffffffff×%d|r\n%s"):format(
-                    name, item.need, GetMoneyString(total)))
-                confirmedTotal = total
-                confirmBtn:Show()
-                confirmBtn:Enable()
-                confirmFS:SetTextColor(T.success[1], T.success[2], T.success[3], 1)
-            end
-        end,
-        OnFail = function()
-            spinner:Hide()
-            bodyText:SetText("|cffff4444Purchase failed.|r")
-            timerFS:SetText("")
-            confirmBtn:Hide()
-            cancelFS:SetText(OKAY)
-            cancelBtn:ClearAllPoints()
-            cancelBtn:SetPoint("BOTTOM", popup, "BOTTOM", 0, 12)
-            pendingBuy = nil
-            buyBtn:Enable()
-        end,
-    }
 end
 
 -- ============================================================
@@ -623,6 +314,17 @@ local function GetRow(idx, content)
     icon:SetPoint("LEFT", row, "LEFT", 3, 0)
     icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     row.icon = icon
+    -- The row is pooled. A late reply for its previous item must never
+    -- replace the texture of the item currently bound to this button.
+    row:SetScript("OnEvent", SP.Perf.WrapEvent("AutoBuy", function(self, _, id)
+        if id ~= self.itemID then return end
+        self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+        local tex = select(10, C_Item.GetItemInfo(id))
+        if tex then self.icon:SetTexture(tex) end
+    end))
+    row:SetScript("OnHide", function(self)
+        self:UnregisterEvent("GET_ITEM_INFO_RECEIVED")
+    end)
 
     -- Item name — stretches from item icon to just before qty, truncates naturally
     local nameFS = row:CreateFontString(nil, "OVERLAY")
@@ -815,20 +517,8 @@ RefreshList = function()
                 row.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
                 row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                 row.icon:Show()
+                row:RegisterEvent("GET_ITEM_INFO_RECEIVED")
                 C_Item.RequestLoadItemDataByID(capturedID)
-                local capturedIcon = row.icon
-                local listener = CreateFrame("Frame")
-                listener:RegisterEvent("GET_ITEM_INFO_RECEIVED")
-                listener:SetScript("OnEvent", SP.Perf.WrapEvent("AutoBuy", function(self, _, id)
-                    if id ~= capturedID then return end
-                    local _, _, _, _, _, _, _, _, _, tex = GetItemInfo(capturedID)
-                    if tex then
-                        capturedIcon:SetTexture(tex)
-                        capturedIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-                    end
-                    self:UnregisterAllEvents()
-                    self:SetScript("OnEvent", nil)
-                end))
             end
 
             -- Name with quality colour (icon lives in a separate fixed frame, not inline)
@@ -858,15 +548,14 @@ RefreshList = function()
 
             -- Buy button
             local capturedItem = item
-            SetBtnEnabled(row.buyBtn, ahOpen and not pendingBuy)
+            SetBtnEnabled(row.buyBtn, ahOpen and not Commodity.Busy() and not item.purchased)
             row.buyBtn:SetScript("OnClick", function()
-                if pendingBuy then return end
-                local aux = GetAux()
-                aux:RegisterEvent("COMMODITY_PRICE_UPDATED")
-                aux:RegisterEvent("COMMODITY_PURCHASE_FAILED")
-                aux:RegisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-                ShowBuyPopup(capturedItem, row.buyBtn)
-                C_AuctionHouse.StartCommoditiesPurchase(capturedItem.itemID, capturedItem.need)
+                local icon = GetReagentQualityIconMarkup(capturedItem.itemID)
+                local label = capturedItem.name .. (icon ~= "" and " " .. icon or "")
+                local c = SP.Theme.accent
+                local title = ("|cff%02x%02x%02xAuto|r|cffffffffBuy|r"):format(
+                    math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
+                Commodity.Start(AutoBuy, capturedItem, capturedItem.need, title, label)
             end)
 
             y = y + ROW_H
@@ -896,7 +585,9 @@ end
 -- ============================================================
 -- Show or hide the popup, centered on the AH frame
 -- ============================================================
-ShowIfNeeded = function()
+Commodity.Register(AutoBuy, RefreshList, Purchased, Recheck)
+
+local function ShowIfNeeded()
     if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return end
 
     local visibleCount = 0
@@ -921,7 +612,6 @@ ShowIfNeeded = function()
         RefreshList()
     else
         if AutoBuy._listFrame then AutoBuy._listFrame:Hide() end
-        UnregisterAllAux()
     end
 end
 
@@ -946,15 +636,10 @@ function AutoBuy:Deactivate()
     self:UnregisterEvent("AUCTION_HOUSE_SHOW")
     self:UnregisterEvent("AUCTION_HOUSE_CLOSED")
 
-    -- Close any open confirm popup: Cleanup cancels its 15 s countdown ticker,
-    -- which would otherwise keep running and click Cancel into a dead popup.
-    if pendingBuy and pendingBuy.Cleanup then pendingBuy.Cleanup() end
-    UnregisterAllAux()
-
+    if pendingShow then pendingShow:Cancel(); pendingShow = nil end
     if AutoBuy._listFrame then AutoBuy._listFrame:Hide() end
-    items      = {}
-    pendingBuy = nil
-    lastBuyID  = nil
+    Commodity.Abort(AutoBuy, true)
+    items = {}
 end
 
 -- ============================================================
@@ -962,11 +647,19 @@ end
 -- ============================================================
 function AutoBuy:OnMerchantShow()
     local db = GetDB()
-    if not db or not db.enabled then return end
+    if not db or not db.enabled or type(db.items) ~= "table" then return end
+    local counts, offers = {}, nil
     for _, item in ipairs(AutoBuy.PresetItems) do
-        local entry = db.items and db.items[item.id]
-        if entry and entry.enabled then
-            DoBuy(ResolveItemID(item, entry), entry.quantity or item.buy, entry.buyQty or item.buy)
+        local id, qty = Order(db.items[item.id], item, counts)
+        if id then
+            if not offers then
+                offers = {}
+                for i = 1, GetMerchantNumItems() do
+                    local sold = GetMerchantItemID(i)
+                    if sold and not offers[sold] then offers[sold] = i end
+                end
+            end
+            if offers[id] then DoBuy(offers[id], qty) end
         end
     end
 end
@@ -978,12 +671,12 @@ function AutoBuy:OnAuctionHouseShow()
     local db = GetDB()
     if not db or not db.enabled then return end
     -- Small delay to let the AH initialise
-    C_Timer.After(0.5, function()
-        -- C_Timer.After cannot be cancelled, so re-read the setting instead:
-        -- the user may have switched AutoBuy off inside this half-second and
-        -- ShowIfNeeded would otherwise pop the panel back up.
+    if pendingShow then pendingShow:Cancel() end
+    pendingShow = C_Timer.NewTimer(0.5, function()
+        pendingShow = nil
         local db2 = GetDB()
         if not db2 or not db2.enabled then return end
+        if not AuctionHouseFrame or not AuctionHouseFrame:IsShown() then return end
         if AutoBuy._listFrame and AutoBuy._listFrame:IsShown() then return end
         items = BuildBuyList()
         ShowIfNeeded()
@@ -991,15 +684,9 @@ function AutoBuy:OnAuctionHouseShow()
 end
 
 function AutoBuy:OnAuctionHouseClosed()
-    -- If a confirm popup is open, cancel it cleanly so its ticker doesn't fire
-    -- CancelCommoditiesPurchase after the AH is already closed (which causes a Lua error).
-    if pendingBuy and pendingBuy.Cleanup then
-        pendingBuy.Cleanup()   -- cancels ticker, hides popup, clears pendingBuy
-    end
-    UnregisterAllAux()
-    pendingBuy = nil
-    lastBuyID  = nil
+    if pendingShow then pendingShow:Cancel(); pendingShow = nil end
     if AutoBuy._listFrame then AutoBuy._listFrame:Hide() end
+    Commodity.Abort(AutoBuy, false)
     items = {}
 end
 

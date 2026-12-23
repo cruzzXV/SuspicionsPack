@@ -32,25 +32,154 @@ local function Libs()
     return LibStub("AceSerializer-3.0", true), LibStub("LibDeflate", true)
 end
 
+-- Profiles contain settings, not character inventories or BiS lists. The
+-- factory profile is about 5 KiB encoded. Bound the paste before decoding and
+-- the serialized data before AceSerializer allocates the table tree.
+local MAX_PASTE, MAX_SERIALIZED = 64 * 1024, 512 * 1024
+local points = { CENTER=true, TOP=true, BOTTOM=true, LEFT=true, RIGHT=true,
+    TOPLEFT=true, TOPRIGHT=true, BOTTOMLEFT=true, BOTTOMRIGHT=true }
+local strata = { BACKGROUND=true, LOW=true, MEDIUM=true, HIGH=true,
+    DIALOG=true, FULLSCREEN=true, FULLSCREEN_DIALOG=true, TOOLTIP=true }
+local function PositiveID(n)
+    return type(n) == "number" and n > 0 and n <= 2147483647 and n == math.floor(n)
+end
+
+-- Empty defaults are maps, not permission to insert arbitrary values. These
+-- three arrays must be replaced as units: merging by index mixes two zones or
+-- leaves old invite words and bars in use.
+local function ListOf(t, itemType)
+    local n = 0
+    for i, v in pairs(t) do
+        if not PositiveID(i) or type(v) ~= itemType then return false end
+        n = n + 1
+    end
+    for i = 1, n do if t[i] == nil then return false end end
+    return true
+end
+
+local function ValidValue(key, value)
+    if type(value) == "number" then
+        if not (value >= -2147483648 and value <= 2147483647) then return false end
+        if key == "maxCols" or key == "fontSize" or key == "updateInterval" then return value > 0 end
+        if key == "delay" then return value >= 0 end
+    end
+    if key == "anchorFrom" or key == "anchorTo" or key == "timerAnchorFrom" or key == "timerAnchorTo"
+        or key == "timeSpiralIconAnchorFrom" or key == "timeSpiralIconAnchorTo" then return points[value] end
+    if key == "frameStrata" or key == "timeSpiralIconFrameStrata" then return strata[value] end
+    if key == "anchorFrame" or key == "timerAnchorFrame" or key == "timeSpiralIconAnchorFrame" then
+        local target = rawget(_G, value)
+        -- Absent frames fall back to UIParent and can be created later.
+        return target == nil or (type(target) == "table" and type(target.GetPoint) == "function")
+    end
+    return true
+end
+
+local barTypes = {
+    name="string", skin="string", openEdge="string", bgFade="string",
+    width="number", height="number", scale="number", numSlots="number",
+    bgOpacity="number", bgFadeStrength="number",
+    hideInCombat="boolean", border="boolean", bgCustom="boolean",
+}
+local function ValidBar(b)
+    for k, kind in pairs(barTypes) do
+        if b[k] ~= nil and type(b[k]) ~= kind then return false end
+    end
+    if b.slots ~= nil and (type(b.slots) ~= "table" or not ListOf(b.slots, "string")) then return false end
+    if b.bgColor ~= nil and (type(b.bgColor) ~= "table" or not ListOf(b.bgColor, "number")
+        or #b.bgColor < 3) then return false end
+    local p = b.point
+    if p == nil then return true end
+    return type(p) == "table" and (p.point == nil or points[p.point])
+        and (p.relativePoint == nil or points[p.relativePoint])
+        and (p.x == nil or type(p.x) == "number") and (p.y == nil or type(p.y) == "number")
+end
+
+local function ValidProfile(data, schema, defaults)
+    if schema == defaults.autoInvite.keywords then
+        return ListOf(data, "string")
+    elseif schema == defaults.autoRelease.zones then
+        if not ListOf(data, "table") then return false end
+        for _, z in ipairs(data) do
+            if (z.instanceID ~= nil and not PositiveID(z.instanceID))
+                or (z.uiMapID ~= nil and not PositiveID(z.uiMapID))
+                or (z.name ~= nil and type(z.name) ~= "string")
+                or (z.subZone ~= nil and type(z.subZone) ~= "string")
+                or (z.enabled ~= nil and type(z.enabled) ~= "boolean") then return false end
+        end
+    elseif schema == defaults.datatexts.bars then
+        if not ListOf(data, "table") then return false end
+        for _, b in ipairs(data) do if not ValidBar(b) then return false end end
+    end
+
+    for k, v in pairs(data) do
+        if type(k) ~= "string" and not PositiveID(k) then return false end
+        local sub
+        if schema then sub = schema[k] end
+        if sub ~= nil and type(sub) ~= type(v) then return false end
+        if not ValidValue(k, v) then return false end
+        if schema == defaults.spellEffectAlpha.specs then
+            if not PositiveID(k) or type(v) ~= "number" or v < 0 or v > 100 then return false end
+        elseif schema == defaults.movementAlert.spellOverrides then
+            if not PositiveID(k) or type(v) ~= "table"
+                or (v.enabled ~= nil and type(v.enabled) ~= "boolean")
+                or (v.customText ~= nil and type(v.customText) ~= "string") then return false end
+        elseif schema == defaults.movementAlert.disabledSpells then
+            if not PositiveID(k) or type(v) ~= "boolean" then return false end
+        elseif schema == defaults.datatexts.texts then
+            if type(k) ~= "string" or type(v) ~= "table" then return false end
+            local dt = rawget(SP, "Datatexts")
+            local def = dt and dt.defs[k]
+            if def then sub = def._defaults end
+        elseif schema == defaults.drawer.buttonRules then
+            if type(k) ~= "string" or type(v) ~= "string" then return false end
+        elseif schema == defaults.cvars then
+            if type(k) ~= "string" or type(v) ~= "boolean" then return false end
+        end
+        if type(v) == "table" and not ValidProfile(v, sub, defaults) then return false end
+    end
+    return true
+end
+
 local function SP_Export(data)
     local AceSer, LibDefl = Libs()
     if not AceSer or not LibDefl then return nil, "AceSerializer or LibDeflate not loaded" end
     local serialized = AceSer:Serialize(data)
+    if #serialized > MAX_SERIALIZED then return nil, "Profile too large" end
     local compressed = LibDefl:CompressDeflate(serialized, { level = 9 })
-    return LibDefl:EncodeForPrint(compressed), nil
+    local encoded = LibDefl:EncodeForPrint(compressed)
+    if #encoded > MAX_PASTE then return nil, "Profile too large" end
+    return encoded, nil
+end
+
+local function SingleProfile(ok, data, ...)
+    if ok and select("#", ...) == 0 then return data end
 end
 
 local function SP_Import(str)
     local AceSer, LibDefl = Libs()
     if not AceSer or not LibDefl then return nil, "AceSerializer or LibDeflate not loaded" end
-    if not str or str:match("^%s*$") then return nil, "Empty string" end
+    if type(str) ~= "string" then return nil, "Empty string" end
+    if #str > MAX_PASTE then return nil, "Profile too large" end
+    if str:match("^%s*$") then return nil, "Empty string" end
     local decoded = LibDefl:DecodeForPrint(str)
     if not decoded then return nil, "Decode failed \226\128\148 not a valid profile string" end
-    local decompressed = LibDefl:DecompressDeflate(decoded)
-    if not decompressed then return nil, "Decompress failed \226\128\148 string may be corrupted" end
-    local ok, result = AceSer:Deserialize(decompressed)
-    if not ok then return nil, "Deserialize failed: " .. tostring(result) end
-    if type(result) ~= "table" then return nil, "Not a valid profile table" end
+    local decompressed, trailing = LibDefl:DecompressDeflate(decoded)
+    if not decompressed or trailing ~= 0 then return nil, "Invalid compressed profile" end
+    if #decompressed > MAX_SERIALIZED then return nil, "Profile too large" end
+    -- AceSerializer escapes literal carets in strings. Check table nesting
+    -- before entering its recursive decoder, including ignored legacy fields.
+    decompressed = decompressed:gsub("[%c ]", "") -- same normalization as AceSerializer
+    local depth = 0
+    for token in decompressed:gmatch("%^([Tt])") do
+        depth = depth + (token == "T" and 1 or -1)
+        if depth > 16 or depth < 0 then return nil, "Invalid profile structure" end
+    end
+    local result = SingleProfile(AceSer:Deserialize(decompressed))
+    if type(result) ~= "table" or depth ~= 0 then
+        return nil, "Invalid profile data"
+    end
+    local defaults = SP.DEFAULTS.profile
+    if not ValidProfile(result, defaults, defaults) then return nil, "Invalid profile settings" end
     return result, nil
 end
 
@@ -83,7 +212,12 @@ local function SP_DeepMerge(dest, src, schema)
                 local sub
                 if type(schema) == "table" then sub = schema[k] end
 
-                if type(v) == "table" and type(dest[k]) == "table" then
+                if sub == SP.DEFAULTS.profile.autoInvite.keywords then
+                    SP.AutoInvite.SetKeywords(dest, v)
+                elseif sub == SP.DEFAULTS.profile.datatexts.bars or sub == SP.DEFAULTS.profile.autoRelease.zones then
+                    dest[k] = v
+                elseif type(v) == "table" then
+                    if type(dest[k]) ~= "table" then dest[k] = {} end
                     SP_DeepMerge(dest[k], v, sub)
                 elseif sub == nil or type(v) == type(sub) then
                     -- Refuse a type swap: without this, importing a table over
@@ -379,21 +513,13 @@ local function ShowImport()
             print(ERR .. "Import failed: no profile loaded")
             return
         end
-        -- The datatext bars are a list, and the merge goes into nested tables
-        -- entry by entry: two imported bars over three local ones would keep
-        -- the third, and a bar's slots would mix both lists. An import that
-        -- carries bars replaces them.
-        local dt = data.datatexts
-        if type(dt) == "table" and type(dt.bars) == "table" and SP.db.profile.datatexts then
-            SP.db.profile.datatexts.bars = {}
-        end
-        SP_DeepMerge(SP.db.profile, data, SP.DEFAULTS and SP.DEFAULTS.profile or nil)
+        SP_DeepMerge(SP.db.profile, data, SP.DEFAULTS.profile)
         if SP.RefreshTheme then SP.RefreshTheme() end
         -- RefreshTheme only repaints. The import rewrote the profile under
         -- every visible control, so they have to re-read it too -- without this
         -- the window keeps showing the pre-import values until it is closed and
         -- reopened.
-        if GUI.OnProfileChanged then GUI.OnProfileChanged() end
+        if GUI.OnProfileChanged then GUI.OnProfileChanged(data) end
         dlg:Hide()
         print(GUI.AccentHex() .. "[SuspicionsPack]|r Profile imported. Type /reload for full effect.")
     end

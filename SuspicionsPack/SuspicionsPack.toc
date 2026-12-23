@@ -2,7 +2,7 @@
 ## Title: |cffe51039Suspicion|r|cffffffffPack|r
 ## Notes: Collection of QoL features
 ## Author: Cruzz
-## Version: 2.22.0
+## Version: 2.22.1
 ## Category: |cffe51039Cruzz|r |cffffffffAddons|r
 ## SavedVariables: SuspicionsPackDB
 ## IconTexture: Interface\AddOns\SuspicionsPack\Media\Icons\icon.png
@@ -31,6 +31,7 @@ Core\Skin.lua
 Core\Ticker.lua
 Core\Migration.lua
 Core\Module.lua
+Core\Commodity.lua
 
 # Modules — each calls SP:NewModule() so they must load after Core.lua
 # [AllowLoadGameType standard] = Midnight only. WoW: Forever (game type "camelot",

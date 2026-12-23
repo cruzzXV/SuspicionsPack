@@ -89,7 +89,7 @@ function SP.RegisterMigration(spec)
 end
 
 local function GetFlagTable(host)
-    if not host._migrations then host._migrations = {} end
+    if type(host._migrations) ~= "table" then host._migrations = {} end
     return host._migrations
 end
 

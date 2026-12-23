@@ -15,7 +15,7 @@ end
 
 -- ============================================================
 -- Guild member cache (rebuilt on GUILD_ROSTER_UPDATE)
--- Keys are lowercase short names (no realm).
+-- Same realm-aware identity as incoming party requests.
 -- ============================================================
 local guildCache = {}
 
@@ -23,37 +23,30 @@ local function UpdateGuildCache()
     wipe(guildCache)
     local n = GetNumGuildMembers()
     for i = 1, n do
-        local name = GetGuildRosterInfo(i)
-        if name then
-            guildCache[StripRealm(name):lower()] = true
-        end
+        local key = SP.PlayerNameKey(GetGuildRosterInfo(i))
+        if key then guildCache[key] = true end
     end
 end
 
 -- ============================================================
 -- Relationship checks
 -- ============================================================
-local function IsFriend(senderName, senderGUID)
+local function IsFriend(senderKey, senderGUID)
     -- Primary: GUID-based check (works for offline friends too)
-    if senderGUID and senderGUID ~= "" then
+    if not (issecretvalue and issecretvalue(senderGUID)) and senderGUID and senderGUID ~= "" then
         if C_FriendList.IsFriend and C_FriendList.IsFriend(senderGUID) then
             return true
         end
     end
     -- Fallback: scan friends list by name
-    local shortName = StripRealm(senderName):lower()
     local numFriends = C_FriendList.GetNumFriends()
     for i = 1, numFriends do
         local info = C_FriendList.GetFriendInfoByIndex(i)
-        if info and info.name and StripRealm(info.name):lower() == shortName then
+        if info and SP.PlayerNameKey(info.name) == senderKey then
             return true
         end
     end
     return false
-end
-
-local function IsGuildMember(senderName)
-    return guildCache[StripRealm(senderName):lower()] == true
 end
 
 -- ============================================================
@@ -63,9 +56,11 @@ local function MatchesKeyword(message, keywords)
     -- Some whispers (system messages, protected channels) are "secret string values".
     -- No string operation is allowed on them — issecretvalue() guards against the crash.
     if issecretvalue and issecretvalue(message) then return false end
+    if type(message) ~= "string" then return false end
     local msg = string.match(string.lower(message), "^%s*(.-)%s*$")
+    if msg == "" then return false end
     for _, kw in ipairs(keywords) do
-        if msg == string.match(string.lower(kw), "^%s*(.-)%s*$") then
+        if type(kw) == "string" and msg == string.match(string.lower(kw), "^%s*(.-)%s*$") then
             return true
         end
     end
@@ -76,6 +71,23 @@ end
 -- Module lifecycle
 -- OnEnable / OnDisable / Refresh come from SP.ModuleMixin.
 -- ============================================================
+-- AceDB fills numeric defaults too. Without the saved length, clearing the
+-- list or keeping just one word silently enables the default words at login.
+function AutoInvite.SetKeywords(db, words)
+    db.keywords = words
+    db._keywordCount = #words < #SP.DEFAULTS.profile.autoInvite.keywords and #words or nil
+end
+
+function AutoInvite:OnInitialize()
+    local db = self:GetDB()
+    if not db or type(db.keywords) ~= "table" then return end
+    if db._keywordCount == 0 or db._keywordCount == 1 then
+        for i = db._keywordCount + 1, #SP.DEFAULTS.profile.autoInvite.keywords do
+            db.keywords[i] = nil
+        end
+    end
+end
+
 function AutoInvite:Activate()
     self:RegisterEvent("CHAT_MSG_WHISPER", "OnWhisper")
     self:ApplyGuildWatch()
@@ -99,6 +111,7 @@ function AutoInvite:ApplyGuildWatch()
     local db = self:GetDB()
     if db and db.inviteAll == false and db.inviteGuild then
         self:RegisterEvent("GUILD_ROSTER_UPDATE", "OnRosterUpdate")
+        wipe(guildCache)
         if IsInGuild() then
             C_GuildInfo.GuildRoster()
             UpdateGuildCache()
@@ -122,8 +135,10 @@ function AutoInvite:OnWhisper(_, message, sender, _, _, _, _, _, _, _, _, _, sen
 
     -- Keyword check
     local keywords = db.keywords
-    if not keywords or #keywords == 0 then return end
+    if type(keywords) ~= "table" or #keywords == 0 then return end
     if not MatchesKeyword(message, keywords) then return end
+    local senderKey = SP.PlayerNameKey(sender)
+    if not senderKey then return end
 
     -- Must be group leader (or not in a group yet) to invite
     if IsInGroup() and not UnitIsGroupLeader("player") then return end
@@ -139,9 +154,9 @@ function AutoInvite:OnWhisper(_, message, sender, _, _, _, _, _, _, _, _, _, sen
     local canInvite = false
     if db.inviteAll ~= false then
         canInvite = true
-    elseif db.inviteFriends and IsFriend(sender, senderGUID) then
+    elseif db.inviteFriends and IsFriend(senderKey, senderGUID) then
         canInvite = true
-    elseif db.inviteGuild and IsGuildMember(sender) then
+    elseif db.inviteGuild and IsInGuild() and guildCache[senderKey] then
         canInvite = true
     end
 

@@ -4,9 +4,7 @@ local SP = SuspicionsPack
 -- Every hook in this file gets a row in /spack perf (Core\Perf.lua).
 local hooksecurefunc = SP.Perf.HookFunc("Automation")
 
-local function StripRealm(name)
-    return name and (name:match("^([^%-]+)")) or name
-end
+local inviteSerial, activation = 0, 0
 
 local Automation = SP:NewSPModule("Automation", "automation")
 SP.Automation = Automation
@@ -77,20 +75,21 @@ local function TryClickRoleCheckAccept()
     if btn2 and btn2:IsShown() and btn2:IsEnabled() then btn2:Click() end
 end
 
-local function HideAndAccept(frame)
-    if frame then frame:SetAlpha(0) end
-    C_Timer.After(0, function()
-        TryClickRoleCheckAccept()
-        if frame then frame:SetAlpha(1) end
-    end)
-end
-
 -- HookScript cannot be undone, so the hook body has to re-read the setting
 -- every time. Without this, turning auto role check off (or turning the whole
 -- module off) kept auto-accepting until the next /reload.
 local function RoleCheckWanted()
     local db = SP.GetDB().automation
     return db and db.enabled and db.autoRoleCheck
+end
+
+local function HideAndAccept(frame)
+    local current = activation
+    if frame then frame:SetAlpha(0) end
+    C_Timer.After(0, function()
+        if current == activation and RoleCheckWanted() then TryClickRoleCheckAccept() end
+        if frame then frame:SetAlpha(1) end
+    end)
 end
 
 local function SetupAutoRoleCheck()
@@ -290,6 +289,7 @@ end
 -- Event: Auto Role Check (manual group role check via /rolecheck)
 -- ============================================================
 function Automation:OnRoleCheckShow()
+    if not RoleCheckWanted() then return end
     -- LFG_ROLE_CHECK_SHOW fires before the popup renders, so calling
     -- immediately here may prevent it from ever appearing on screen.
     TryClickRoleCheckAccept()
@@ -324,15 +324,17 @@ function BagsBar:IsEnabled()
     return db and db.enabled and db.hideBagsBar
 end
 
-function BagsBar:StoreOriginalParents()
-    local bar = GetBagsBarFrame()
-    if bar and not self.origBarParent then
-        self.origBarParent = bar:GetParent()
+-- Save the actual frames once per hide cycle. Blizzard or another addon
+-- may already have hidden or faded either frame before the user opted in.
+local originals = {}
+local function HideBagFrame(frame)
+    if not frame then return end
+    if not originals[frame] then
+        originals[frame] = { parent = frame:GetParent(), alpha = frame:GetAlpha(), shown = frame:IsShown() }
     end
-    local toggle = GetExpandToggleFrame()
-    if toggle and not self.origToggleParent then
-        self.origToggleParent = toggle:GetParent()
-    end
+    frame:SetParent(UIParent)
+    frame:Hide()
+    frame:SetAlpha(0)
 end
 
 function BagsBar:ApplyHidden()
@@ -345,53 +347,38 @@ function BagsBar:ApplyHidden()
     if not bar then self:ScheduleRetry(); return end
     if self.applying then return end
     self.applying = true
-    self:StoreOriginalParents()
-    local hidden = UIParent  -- reparent to UIParent then hide
-    if bar.SetParent then bar:SetParent(hidden) end
-    if bar.Hide      then bar:Hide()            end
-    if bar.SetAlpha  then bar:SetAlpha(0)       end
-    local toggle = GetExpandToggleFrame()
-    if toggle then
-        if toggle.SetParent then toggle:SetParent(hidden) end
-        if toggle.Hide      then toggle:Hide()            end
-        if toggle.SetAlpha  then toggle:SetAlpha(0)       end
-    end
+    HideBagFrame(bar)
+    HideBagFrame(GetExpandToggleFrame())
     self.applying = nil
 end
 
 function BagsBar:Restore()
-    -- Nothing to restore and nothing to wait for: without this the disable path
-    -- falls through to ScheduleRetry and spins a 1 Hz timer for the session.
-    if not GetBagsBarFrame() then return end
+    if not next(originals) then return end
     if InCombatLockdown() then
         self.pending = true
         self:RegisterCombatWatcher()
         return
     end
-    local bar = GetBagsBarFrame()
-    if not bar then self:ScheduleRetry(); return end
     if self.applying then return end
     self.applying = true
-    local parent = self.origBarParent or UIParent
-    if self.origBarParent and bar.SetParent then bar:SetParent(parent) end
-    if bar.SetAlpha then bar:SetAlpha(1) end
-    if bar.Show     then bar:Show()      end
-    local toggle = GetExpandToggleFrame()
-    if toggle then
-        if self.origToggleParent and toggle.SetParent then
-            toggle:SetParent(self.origToggleParent)
-        end
-        if toggle.SetAlpha then toggle:SetAlpha(1) end
-        if toggle.Show     then toggle:Show()      end
+    for frame, before in pairs(originals) do
+        frame:SetParent(before.parent)
+        frame:SetAlpha(before.alpha)
+        frame:SetShown(before.shown)
+        originals[frame] = nil
     end
     self.applying = nil
 end
 
 function BagsBar:RegisterCombatWatcher()
-    if self.combatFrame then return end
+    if self.combatFrame then
+        self.combatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
     self.combatFrame = CreateFrame("Frame")
     self.combatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
     self.combatFrame:SetScript("OnEvent", SP.Perf.WrapEvent("Automation", function()
+        BagsBar.combatFrame:UnregisterEvent("PLAYER_REGEN_ENABLED")
         if BagsBar.pending then
             BagsBar.pending = nil
             BagsBar:Update()
@@ -421,9 +408,7 @@ function BagsBar:EnsureHooks()
     local toggle = GetExpandToggleFrame()
     if toggle then
         hooksecurefunc(toggle, "Show", function()
-            if BagsBar:IsEnabled() then
-                if toggle.Hide then toggle:Hide() end
-            end
+            if BagsBar:IsEnabled() then BagsBar:ApplyHidden() end
         end)
         hooksecurefunc(toggle, "SetParent", function()
             if BagsBar:IsEnabled() then BagsBar:ApplyHidden() end
@@ -462,6 +447,7 @@ end
 -- hooks -- which genuinely cannot be removed -- each re-read it as well.
 -- ============================================================
 function Automation:Activate()
+    inviteSerial = inviteSerial + 1
     local db = SP.GetDB().automation
     if not (db and db.enabled) then return end
 
@@ -523,6 +509,7 @@ function Automation:Activate()
 end
 
 function Automation:Deactivate()
+    inviteSerial, activation = inviteSerial + 1, activation + 1
     self:UnregisterAllEvents()
 
     -- EvaluateFlightForm reschedules itself while its 5 s cooldown is running.
@@ -545,7 +532,7 @@ end
 -- ============================================================
 -- Event: Auto-accept party invite from guildmate or friend
 -- PARTY_INVITE_REQUEST fires when someone invites you to a group.
--- arg1 = inviterName (may include realm), arg2 = inviterRealm (separate)
+-- The inviter name may include a realm.
 -- ============================================================
 local function HideInvitePopups()
     StaticPopup_Hide("PARTY_INVITE")
@@ -554,25 +541,30 @@ local function HideInvitePopups()
 end
 
 function Automation:OnPartyInvite(event, inviterName)
+    -- AcceptGroup acts on the current request, even if a different player
+    -- replaced the invitation we checked earlier in this frame.
+    inviteSerial = inviteSerial + 1
+    local request = inviteSerial
     local db = SP.GetDB().automation
     if not (db and db.enabled) then return end
+    local inviter = SP.PlayerNameKey(inviterName)
+    if not inviter then return end
 
-    local shortInviter = StripRealm(inviterName):lower()
-
-    local function DoAccept()
+    local function DoAccept(permission)
         C_Timer.After(0, function()
-            if not InCombatLockdown() then
+            local current = SP.GetDB().automation
+            if request == inviteSerial and current and current.enabled and current[permission]
+                and not InCombatLockdown() then
                 AcceptGroup()
                 HideInvitePopups()
             end
         end)
     end
 
-    if db.autoGuildInvite then
+    if db.autoGuildInvite and IsInGuild() then
         for i = 1, GetNumGuildMembers() do
-            local name = GetGuildRosterInfo(i)
-            if name and StripRealm(name):lower() == shortInviter then
-                DoAccept()
+            if SP.PlayerNameKey(GetGuildRosterInfo(i)) == inviter then
+                DoAccept("autoGuildInvite")
                 return
             end
         end
@@ -582,8 +574,8 @@ function Automation:OnPartyInvite(event, inviterName)
         local numFriends = C_FriendList.GetNumFriends()
         for i = 1, numFriends do
             local info = C_FriendList.GetFriendInfoByIndex(i)
-            if info and info.name and StripRealm(info.name):lower() == shortInviter then
-                DoAccept()
+            if info and SP.PlayerNameKey(info.name) == inviter then
+                DoAccept("autoFriendInvite")
                 return
             end
         end
@@ -593,22 +585,23 @@ end
 -- ============================================================
 -- Event: Skip Cinematics
 -- ============================================================
-function Automation:OnCinematicStart(event)
+local function SkipLater(skip)
     local db = SP.GetDB().automation
-    if db and db.skipCinematics then
+    if db and db.enabled and db.skipCinematics then
+        local current = activation
         C_Timer.After(1.0, function()
-            if CinematicFrame_CancelCinematic then
-                CinematicFrame_CancelCinematic()
-            end
+            local live = SP.GetDB().automation
+            if current == activation and live and live.enabled and live.skipCinematics then skip() end
         end)
     end
 end
 
+function Automation:OnCinematicStart(event)
+    SkipLater(function()
+        if CinematicFrame_CancelCinematic then CinematicFrame_CancelCinematic() end
+    end)
+end
+
 function Automation:OnPlayMovie(event)
-    local db = SP.GetDB().automation
-    if db and db.skipCinematics then
-        C_Timer.After(1.0, function()
-            pcall(GameMovieFinished)
-        end)
-    end
+    SkipLater(function() pcall(GameMovieFinished) end)
 end

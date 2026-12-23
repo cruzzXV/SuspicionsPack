@@ -29,11 +29,6 @@ local mapQuality = {
     [7] = Enum.AuctionHouseFilter.LegendaryCraftedItemOnly,
 }
 
-local purchaseErrorCodes = {
-    [Enum.AuctionHouseError.NotEnoughMoney] = true,
-    [Enum.AuctionHouseError.ItemNotFound]   = true,
-}
-
 -- ============================================================
 -- State
 -- ============================================================
@@ -41,18 +36,12 @@ local items       = {}   -- [{ itemID, qtyNeeded, owned, missing, ahBuyable, hid
 local ahCache     = {}   -- [itemID] = bool — AH-buyable cache
 local schemCache  = {}   -- [recipeID] = schematic (normal)
 local schemRecraft = {}  -- [recipeID] = schematic (recraft)
-local purchased   = {}   -- [itemID] = true — hidden after successful quick-buy
-local pendingScan = nil
-local scanRunning = false
-local pendingBuy       = nil  -- active commodity purchase state
-local lastBuyID        = nil  -- itemID being purchased
-local lastPurchaseInfo = nil  -- { name, need, total } stored at confirm time for the toast
+local purchased   = {}   -- itemID -> covered quantity, until the purchase reaches the bags
+local pendingScan
+local Commodity = SP.Commodity
 
--- Forward declarations (assigned below, after helpers)
-local BuildList
 local ShowIfNeeded
 local RefreshList
-local ShowBuyPopup
 
 -- ============================================================
 -- DB
@@ -112,7 +101,7 @@ end
 -- ============================================================
 -- Shopping-list builder
 -- ============================================================
-BuildList = function()
+local function BuildList()
     -- need[id] = { qty, ahBuy, qualityRank, hasAlternatives }
     -- When a reagent slot offers multiple quality tiers (different itemIDs per rank),
     -- we collect EACH distinct itemID as a separate entry so the player can choose
@@ -180,22 +169,27 @@ BuildList = function()
     for id, want in pairs(need) do
         local owned    = C_Item.GetItemCount(id, true)   -- includes bank (for missing calc)
         local bagCount = C_Item.GetItemCount(id, false)  -- bags only (for display)
-        if purchased[id] and owned >= want.qty then purchased[id] = nil end
-        local missing = math.max(want.qty - owned, 0)
+        if purchased[id] and owned >= purchased[id] then purchased[id] = nil end
+        -- A tracked quantity can increase before the AH mail is collected.
+        -- The previous purchase covered its whole target, including the
+        -- units already owned, so adding it to the bag count would double it.
+        local covered = math.max(owned, purchased[id] or 0)
+        local missing = math.max(want.qty - covered, 0)
 
         -- For quality alternatives: suppress this entry if any sibling already owns enough.
         -- This prevents quality 2 from reappearing after quality 1 was bought to fill the slot.
         local sibSatisfied = false
         if want.hasAlternatives and siblings[id] then
             for sibId in pairs(siblings[id]) do
-                if C_Item.GetItemCount(sibId, true) >= want.qty then
+                if (purchased[sibId] or 0) >= want.qty or C_Item.GetItemCount(sibId, true) >= want.qty then
                     sibSatisfied = true; break
                 end
             end
         end
 
-        if missing > 0 and not purchased[id] and not sibSatisfied then
+        if missing > 0 and not sibSatisfied then
             table.insert(result, {
+                siblings        = siblings[id],
                 itemID          = id,
                 qtyNeeded       = want.qty,
                 owned           = owned,
@@ -214,348 +208,56 @@ end
 -- ============================================================
 -- Scan scheduling
 -- ============================================================
+local function CancelScan()
+    if pendingScan then pendingScan:Cancel(); pendingScan = nil end
+end
+
 local function DoScan()
-    if scanRunning then return end
-    scanRunning = true
-    pendingScan = nil
-    -- Only scan while resting (capitals/inns) — crafting always happens in
-    -- capitals, so this avoids pointless rescans in dungeons or the open world.
-    if not IsResting() then
-        scanRunning = false
-        return
-    end
-    items       = BuildList()
-    if CS._shopFrame then RefreshList() end
-    scanRunning = false
-    ShowIfNeeded()
+    CancelScan()
+    if not IsEnabled() then return end
+    -- A mobile auction house can open outside a rest area.
+    if not IsResting() and not (AuctionHouseFrame and AuctionHouseFrame:IsShown()) then return end
+    items = BuildList()
+    Commodity.Reconcile(CS, items)
+    ShowIfNeeded() -- also repaints an already open panel
 end
 
 local function ScheduleScan()
-    if pendingScan or scanRunning then return end
-    pendingScan = C_Timer.NewTimer(SCAN_DELAY, DoScan)
+    if pendingScan then return end
+    pendingScan = C_Timer.NewTimer(SCAN_DELAY, function()
+        pendingScan = nil
+        DoScan()
+    end)
 end
 
--- ============================================================
--- Aux plain frame — for events that must be dynamically
--- registered / unregistered during an AH purchase flow.
--- ============================================================
-local function GetAux()
-    if CS._aux then return CS._aux end
-    local a = CreateFrame("Frame")
-    a:SetScript("OnEvent", SP.Perf.WrapEvent("CraftShopper", function(_, event, arg1, arg2)
-        if event == "COMMODITY_PRICE_UPDATED" then
-            if pendingBuy and pendingBuy.OnPrice then
-                pendingBuy.OnPrice(arg1, arg2)
-            end
-        elseif event == "COMMODITY_PURCHASE_SUCCEEDED" then
-            a:UnregisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
-            a:UnregisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-            a:UnregisterEvent("COMMODITY_PURCHASE_FAILED")
-            local id = lastBuyID
-            lastBuyID = nil
-            if id then
-                local purchasedItem = nil
-                for _, it in ipairs(items) do
-                    if it.itemID == id then purchasedItem = it; break end
-                end
-                -- Collect quality sisters: same name, hasAlternatives, not already hidden
-                local sisterItems = {}
-                if purchasedItem and purchasedItem.hasAlternatives then
-                    for _, it in ipairs(items) do
-                        if it ~= purchasedItem and it.hasAlternatives
-                           and it.name == purchasedItem.name and not it.hidden then
-                            table.insert(sisterItems, it)
-                        end
-                    end
-                end
-                purchased[id] = true
-                -- Toast notification (accent colour)
-                if lastPurchaseInfo then
-                    local info = lastPurchaseInfo
-                    local priceStr = info.total and GetMoneyString(info.total) or "?"
-                    UIErrorsFrame:AddMessage(
-                        info.name .. " purchased ×" .. info.need .. " for " .. priceStr,
-                        SP.Theme.accent[1], SP.Theme.accent[2], SP.Theme.accent[3], 1)
-                    lastPurchaseInfo = nil
-                end
-                -- Briefly show checkmark on bought item + all quality sisters, then hide all.
-                -- ScheduleScan is deferred into the timer so BuildList doesn't replace
-                -- the items table before C_Timer.After fires (which would orphan our refs).
-                if purchasedItem then
-                    purchasedItem.purchased = true
-                    for _, it in ipairs(sisterItems) do it.purchased = true end
-                    if CS._shopFrame then RefreshList() end
-                    C_Timer.After(2, function()
-                        purchasedItem.hidden    = true
-                        purchasedItem.purchased = nil
-                        for _, it in ipairs(sisterItems) do
-                            it.hidden    = true
-                            it.purchased = nil
-                        end
-                        if CS._shopFrame then RefreshList() end
-                        ScheduleScan()  -- rebuild list AFTER hide so refs are still valid
-                    end)
-                else
-                    if CS._shopFrame then RefreshList() end
-                    ScheduleScan()
-                end
-            end
-        elseif event == "COMMODITY_PURCHASE_FAILED"
-            or (event == "AUCTION_HOUSE_SHOW_ERROR" and purchaseErrorCodes[arg1]) then
-            lastBuyID = nil
-            a:UnregisterEvent("COMMODITY_PRICE_UPDATED")
-            a:UnregisterEvent("COMMODITY_PURCHASE_FAILED")
-            a:UnregisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
-            a:UnregisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-            if pendingBuy and pendingBuy.OnFail then pendingBuy.OnFail() end
-        end
-    end))
-    CS._aux = a
-    return a
+local function Recheck()
+    -- DoScan reconciles the quote. Never confirm in the gap between a bag
+    -- or tracked-recipe change and its deferred scan.
+    if pendingScan then DoScan() end
+    return IsEnabled()
 end
 
-local function UnregisterAllAux()
-    if not CS._aux then return end
-    CS._aux:UnregisterEvent("COMMODITY_PRICE_UPDATED")
-    CS._aux:UnregisterEvent("COMMODITY_PURCHASE_FAILED")
-    CS._aux:UnregisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
-    CS._aux:UnregisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-end
-
--- Tear down an open confirm popup from the outside (AH closed, module switched
--- off). pendingBuy.Cleanup cancels the 15 s countdown ticker, hides the popup,
--- re-enables the row's Buy button and drops the aux events -- without it the
--- ticker survived the popup and fired CancelCommoditiesPurchase into a closed
--- Auction House.
-local function AbortPendingBuy(cancelServerSide)
-    if not pendingBuy then return end
-    local cleanup = pendingBuy.Cleanup
-    -- CancelCommoditiesPurchase throws if the AH is already closed, and takes
-    -- no arguments. Same guard the popup's own Cancel button uses.
-    if cancelServerSide and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
-        C_AuctionHouse.CancelCommoditiesPurchase()
-    end
-    if cleanup then cleanup() end
-    pendingBuy = nil
-end
-
--- ============================================================
--- Purchase-confirmation popup (SP-themed)
--- ============================================================
-ShowBuyPopup = function(item, buyBtn)
-    if pendingBuy then return end
-    buyBtn:Disable()
-
-    local T = SP.Theme
-
-    local popup = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
-    popup:SetSize(300, 160)
-    popup:SetPoint("TOP", UIParent, "TOP", 0, -200)
-    popup:SetFrameStrata("TOOLTIP")
-    popup:EnableMouse(true)
-    popup:SetMovable(true)
-    popup:RegisterForDrag("LeftButton")
-    popup:SetScript("OnDragStart", popup.StartMoving)
-    popup:SetScript("OnDragStop",  popup.StopMovingOrSizing)
-    popup:SetBackdrop({ bgFile = BLANK, edgeFile = BLANK, edgeSize = 1 })
-    popup:SetBackdropColor(T.bgDark[1], T.bgDark[2], T.bgDark[3], 0.97)
-    popup:SetBackdropBorderColor(T.border[1], T.border[2], T.border[3], 1)
-
-    -- Title bar
-    local titleBar = CreateFrame("Frame", nil, popup, "BackdropTemplate")
-    titleBar:SetHeight(28)
-    titleBar:SetPoint("TOPLEFT",  popup, "TOPLEFT",  0, 0)
-    titleBar:SetPoint("TOPRIGHT", popup, "TOPRIGHT", 0, 0)
-    titleBar:SetBackdrop({ bgFile = BLANK, edgeFile = BLANK, edgeSize = 1 })
-    titleBar:SetBackdropColor(T.bgMedium[1], T.bgMedium[2], T.bgMedium[3], 1)
-    titleBar:SetBackdropBorderColor(T.border[1], T.border[2], T.border[3], 1)
-
-    local accentLine = titleBar:CreateTexture(nil, "OVERLAY")
-    accentLine:SetHeight(2)
-    accentLine:SetPoint("BOTTOMLEFT",  titleBar, "BOTTOMLEFT",  0, 0)
-    accentLine:SetPoint("BOTTOMRIGHT", titleBar, "BOTTOMRIGHT", 0, 0)
-    accentLine:SetTexture(BLANK)
-    accentLine:SetVertexColor(T.accent[1], T.accent[2], T.accent[3], 0.85)
-
-    local titleFS = titleBar:CreateFontString(nil, "OVERLAY")
-    titleFS:SetFont(SP_FONT, 12, "")
-    titleFS:SetPoint("LEFT", titleBar, "LEFT", 10, 0)
-    titleFS:SetTextColor(1, 1, 1, 1)
-    titleFS:SetText("|cffe51039Craft|r|cffffffffShopper|r — Confirm")
-
-    local closeFS_str_dim  = "|cff666666×|r"
-    local closeFS_str_high = "|cffffffff×|r"
-    local closeBtn = CreateFrame("Button", nil, titleBar)
-    closeBtn:SetSize(22, 22)
-    closeBtn:SetPoint("RIGHT", titleBar, "RIGHT", -5, 0)
-    local closeFS = closeBtn:CreateFontString(nil, "OVERLAY")
-    closeFS:SetFont(SP_FONT, 15, "")
-    closeFS:SetText(closeFS_str_dim)
-    closeFS:SetAllPoints()
-
-    -- Body text
-    local text = popup:CreateFontString(nil, "OVERLAY")
-    text:SetFont(SP_FONT, 11, "")
-    text:SetPoint("TOP", popup, "TOP", 0, -44)
-    text:SetJustifyH("CENTER")
-    text:SetTextColor(0.9, 0.9, 0.9, 1)
-    text:SetText("Fetching price from server…")
-
-    local timerFS = popup:CreateFontString(nil, "OVERLAY")
-    timerFS:SetFont(SP_FONT, 10, "")
-    timerFS:SetPoint("TOP", text, "BOTTOM", 0, -8)
-    timerFS:SetJustifyH("CENTER")
-    timerFS:SetTextColor(0.45, 0.45, 0.45, 1)
-
-    local spinner = CreateFrame("Frame", nil, popup, "LoadingSpinnerTemplate")
-    spinner:SetPoint("TOP", popup, "TOP", 0, -30)
-    spinner:SetSize(20, 20)
-    spinner:Show()
-
-    -- Buy button (success green)
-    local confirmBtn = CreateFrame("Button", nil, popup, "BackdropTemplate")
-    confirmBtn:SetSize(130, 26)
-    confirmBtn:SetPoint("BOTTOMLEFT", popup, "BOTTOMLEFT", 10, 12)
-    confirmBtn:SetBackdrop({ bgFile = BLANK, edgeFile = BLANK, edgeSize = 1 })
-    confirmBtn:SetBackdropColor(T.success[1] * 0.18, T.success[2] * 0.18, T.success[3] * 0.18, 0.9)
-    confirmBtn:SetBackdropBorderColor(T.success[1], T.success[2], T.success[3], 0.55)
-    local confirmFS = confirmBtn:CreateFontString(nil, "OVERLAY")
-    confirmFS:SetFont(SP_FONT, 11, "")
-    confirmFS:SetTextColor(T.success[1], T.success[2], T.success[3], 1)
-    confirmFS:SetText("Buy Now")
-    confirmFS:SetAllPoints()
-    confirmFS:SetJustifyH("CENTER")
-    confirmBtn:SetScript("OnEnter", function(self)
-        if not self:IsEnabled() then return end
-        self:SetBackdropBorderColor(T.success[1], T.success[2], T.success[3], 1)
-        self:SetBackdropColor(T.success[1] * 0.28, T.success[2] * 0.28, T.success[3] * 0.28, 0.9)
-        confirmFS:SetTextColor(1, 1, 1, 1)
-    end)
-    confirmBtn:SetScript("OnLeave", function(self)
-        self:SetBackdropBorderColor(T.success[1], T.success[2], T.success[3], 0.55)
-        self:SetBackdropColor(T.success[1] * 0.18, T.success[2] * 0.18, T.success[3] * 0.18, 0.9)
-        confirmFS:SetTextColor(T.success[1], T.success[2], T.success[3], 1)
-    end)
-    confirmBtn:Disable()
-    confirmFS:SetTextColor(T.success[1], T.success[2], T.success[3], 0.35)
-
-    -- Cancel button
-    local cancelBtn = CreateFrame("Button", nil, popup, "BackdropTemplate")
-    cancelBtn:SetSize(130, 26)
-    cancelBtn:SetPoint("BOTTOMRIGHT", popup, "BOTTOMRIGHT", -10, 12)
-    cancelBtn:SetBackdrop({ bgFile = BLANK, edgeFile = BLANK, edgeSize = 1 })
-    cancelBtn:SetBackdropColor(T.bgMedium[1], T.bgMedium[2], T.bgMedium[3], 0.9)
-    cancelBtn:SetBackdropBorderColor(T.border[1], T.border[2], T.border[3], 0.7)
-    local cancelFS = cancelBtn:CreateFontString(nil, "OVERLAY")
-    cancelFS:SetFont(SP_FONT, 11, "")
-    cancelFS:SetTextColor(0.75, 0.75, 0.75, 1)
-    cancelFS:SetText(CANCEL)
-    cancelFS:SetAllPoints()
-    cancelFS:SetJustifyH("CENTER")
-    cancelBtn:SetScript("OnEnter", function(self)
-        self:SetBackdropBorderColor(
-            T.border[1] + 0.1, T.border[2] + 0.1, T.border[3] + 0.1, 1)
-        cancelFS:SetTextColor(1, 1, 1, 1)
-    end)
-    cancelBtn:SetScript("OnLeave", function(self)
-        self:SetBackdropBorderColor(T.border[1], T.border[2], T.border[3], 0.7)
-        cancelFS:SetTextColor(0.75, 0.75, 0.75, 1)
-    end)
-
-    closeBtn:SetScript("OnClick",  function() cancelBtn:Click() end)
-    closeBtn:SetScript("OnEnter",  function() closeFS:SetText(closeFS_str_high) end)
-    closeBtn:SetScript("OnLeave",  function() closeFS:SetText(closeFS_str_dim) end)
-
-    -- 15-second countdown
-    local remaining = 15
-    timerFS:SetText(("Timeout: %ds"):format(remaining))
-    local ticker = C_Timer.NewTicker(1, function()
-        remaining = remaining - 1
-        if remaining <= 0 then
-            cancelBtn:Click()
-        else
-            timerFS:SetText(("Timeout: %ds"):format(remaining))
-        end
-    end)
-
-    local confirmedTotal = nil  -- set when price arrives, read at confirm time
-
-    -- keepPurchaseEvents=true → confirm path; keep SUCCEEDED/FAILED alive
-    -- keepPurchaseEvents=nil  → cancel/timeout; unregister everything
-    local function Cleanup(keepPurchaseEvents)
-        ticker:Cancel()
-        popup:Hide()
-        pendingBuy = nil
-        buyBtn:Enable()
-        buyBtn._enabled = true
-        if keepPurchaseEvents then
-            if CS._aux then CS._aux:UnregisterEvent("COMMODITY_PRICE_UPDATED") end
-        else
-            UnregisterAllAux()
+local function Purchased(item)
+    purchased[item.itemID] = item.qtyNeeded
+    -- The list might have been rebuilt during the request. Identify quality
+    -- alternatives from the recipe slot, never the translated display name.
+    local list = items
+    for _, row in ipairs(list) do
+        if row.itemID == item.itemID or (item.siblings and item.siblings[row.itemID]) then
+            row.purchased = true
         end
     end
-
-    confirmBtn:SetScript("OnClick", function()
-        local aux = GetAux()
-        aux:RegisterEvent("COMMODITY_PURCHASE_SUCCEEDED")
-        aux:RegisterEvent("COMMODITY_PURCHASE_FAILED")
-        aux:RegisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-        lastBuyID = item.itemID
-        lastPurchaseInfo = {
-            name  = item.name or ("Item " .. item.itemID),
-            need  = item.missing,
-            total = confirmedTotal,
-        }
-        C_AuctionHouse.ConfirmCommoditiesPurchase(item.itemID, item.missing)
-        Cleanup(true)  -- close popup but keep purchase result events alive
-    end)
-
-    cancelBtn:SetScript("OnClick", function()
-        -- CancelCommoditiesPurchase throws a Lua error if the AH is already
-        -- closed, and the 15 s auto-cancel ticker walks into that on its own
-        -- whenever the user closes the AH with the popup open.
-        -- It also takes no arguments.
-        if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
-            C_AuctionHouse.CancelCommoditiesPurchase()
-        end
-        Cleanup()
-    end)
-
-    pendingBuy = {
-        Cleanup = Cleanup,   -- exposed so AbortPendingBuy can close this popup
-        OnPrice = function(_, total)
-            GetAux():UnregisterEvent("COMMODITY_PRICE_UPDATED")
-            spinner:Hide()
-            local money = GetMoney()
-            if money < total then
-                local short = GetMoneyString(total - money)
-                text:SetText("|cffff4444Not enough gold!\nShort by: " .. short .. "|r")
-                confirmBtn:Hide()
-                cancelFS:SetText(CLOSE)
-                cancelBtn:ClearAllPoints()
-                cancelBtn:SetPoint("BOTTOM", popup, "BOTTOM", 0, 12)
-            else
-                local name = item.name or ("Item " .. item.itemID)
-                text:SetText(("%s |cffffffff×%d|r\n%s"):format(
-                    name, item.missing, GetMoneyString(total)))
-                confirmedTotal = total  -- store for toast at confirm time
-                confirmBtn:Show()
-                confirmBtn:Enable()
-                confirmFS:SetTextColor(T.success[1], T.success[2], T.success[3], 1)
+    C_Timer.After(2, function()
+        if list ~= items or not IsEnabled() then return end
+        for _, row in ipairs(list) do
+            if row.itemID == item.itemID or (item.siblings and item.siblings[row.itemID]) then
+                row.hidden = true
+                row.purchased = nil
             end
-        end,
-        OnFail = function()
-            spinner:Hide()
-            text:SetText("|cffff4444Purchase failed.|r")
-            timerFS:SetText("")
-            confirmBtn:Hide()
-            cancelFS:SetText(OKAY)
-            cancelBtn:ClearAllPoints()
-            cancelBtn:SetPoint("BOTTOM", popup, "BOTTOM", 0, 12)
-            pendingBuy = nil
-            buyBtn:Enable()
-        end,
-    }
+        end
+        RefreshList()
+        ScheduleScan()
+    end)
 end
 
 -- ============================================================
@@ -580,6 +282,7 @@ local function MakeTextBtn(parent, label, r, g, b, tooltip)
 
     btn:SetScript("OnEnter", function(self)
         if not self:IsEnabled() then return end
+        local r, g, b = self._r, self._g, self._b
         self:SetBackdropBorderColor(r, g, b, 0.95)
         self:SetBackdropColor(r * 0.24, g * 0.24, b * 0.24, 0.95)
         fs:SetTextColor(1, 1, 1, 1)
@@ -591,6 +294,7 @@ local function MakeTextBtn(parent, label, r, g, b, tooltip)
     end)
     btn:SetScript("OnLeave", function(self)
         local enabled = self:IsEnabled()
+        local r, g, b = self._r, self._g, self._b
         self:SetBackdropBorderColor(r, g, b, enabled and 0.45 or 0.18)
         self:SetBackdropColor(r * 0.12, g * 0.12, b * 0.12, enabled and 0.85 or 0.35)
         fs:SetTextColor(r, g, b, enabled and 1 or 0.35)
@@ -747,7 +451,6 @@ local function MakeShopFrame()
     accentLine:SetPoint("BOTTOMLEFT",  titleBar, "BOTTOMLEFT",  0, 0)
     accentLine:SetPoint("BOTTOMRIGHT", titleBar, "BOTTOMRIGHT", 0, 0)
     accentLine:SetTexture(BLANK)
-    accentLine:SetVertexColor(T.accent[1], T.accent[2], T.accent[3], 0.85)
 
     -- SP Logo — overflows the top-left corner
     local logo = CreateFrame("Frame", nil, f)
@@ -757,16 +460,10 @@ local function MakeShopFrame()
     local logoTex = logo:CreateTexture(nil, "ARTWORK")
     logoTex:SetAllPoints()
     logoTex:SetTexture("Interface\\AddOns\\SuspicionsPack\\Media\\Icons\\icon128x128.png")
-    logoTex:SetVertexColor(T.accent[1], T.accent[2], T.accent[3], 0.9)
 
     local titleFS = titleBar:CreateFontString(nil, "OVERLAY")
     titleFS:SetFont(SP_FONT, 13, "OUTLINE")
     titleFS:SetPoint("LEFT", titleBar, "LEFT", 35, 0)
-    local _accentHex = string.format("%02x%02x%02x",
-        math.floor(T.accent[1] * 255),
-        math.floor(T.accent[2] * 255),
-        math.floor(T.accent[3] * 255))
-    titleFS:SetText("|cff".._accentHex.."Craft|r|cffffffffShopper|r")
 
     -- ── Search / filter bar ───────────────────────────────────────────────────
     local searchBg = CreateFrame("Frame", nil, f, "BackdropTemplate")
@@ -823,11 +520,23 @@ local function MakeShopFrame()
     local sbThumb = CreateFrame("Frame", nil, sbTrack, "BackdropTemplate")
     sbThumb:SetWidth(SCROLL_W)
     sbThumb:SetBackdrop({ bgFile = BLANK })
-    sbThumb:SetBackdropColor(T.accent[1], T.accent[2], T.accent[3], 0.45)
     sbThumb:SetPoint("TOPLEFT", sbTrack, "TOPLEFT", 0, 0)
     sbThumb:SetHeight(30)
     sbThumb:Hide()
     f.sbThumb = sbThumb
+
+    function f:Repaint()
+        local r, g, b = unpack(SP.Theme.accent)
+        accentLine:SetVertexColor(r, g, b, 0.85)
+        logoTex:SetVertexColor(r, g, b, 0.9)
+        sbThumb:SetBackdropColor(r, g, b, 0.45)
+        local hex = string.format("%02x%02x%02x", math.floor(r*255), math.floor(g*255), math.floor(b*255))
+        titleFS:SetText("|cff"..hex.."Craft|r|cffffffffShopper|r")
+        for _, row in ipairs(rowPool) do
+            row.sBtn._r, row.sBtn._g, row.sBtn._b = r, g, b
+        end
+    end
+    f:Repaint()
 
     -- ── Footer ────────────────────────────────────────────────────────────────
     local footer = CreateFrame("Frame", nil, f, "BackdropTemplate")
@@ -992,15 +701,10 @@ RefreshList = function()
                 end)
 
                 -- Wire Quick-Buy button
-                SetBtnEnabled(row.buyBtn, item.ahBuyable and ahOpen and not pendingBuy)
+                SetBtnEnabled(row.buyBtn, item.ahBuyable and ahOpen and not Commodity.Busy() and not item.purchased)
                 row.buyBtn:SetScript("OnClick", function()
-                    if pendingBuy then return end
-                    local aux = GetAux()
-                    aux:RegisterEvent("COMMODITY_PRICE_UPDATED")
-                    aux:RegisterEvent("COMMODITY_PURCHASE_FAILED")
-                    aux:RegisterEvent("AUCTION_HOUSE_SHOW_ERROR")
-                    ShowBuyPopup(capturedItem, row.buyBtn)
-                    C_AuctionHouse.StartCommoditiesPurchase(capturedItem.itemID, capturedItem.missing)
+                    if not capturedItem.ahBuyable then return end
+                    Commodity.Start(CS, capturedItem, capturedItem.missing, "|cffe51039Craft|r|cffffffffShopper|r")
                 end)
 
                 y = y + ROW_H
@@ -1052,13 +756,14 @@ ShowIfNeeded = function()
         RefreshList()
     else
         if CS._shopFrame then CS._shopFrame:Hide() end
-        UnregisterAllAux()
     end
 end
 
 -- ============================================================
 -- Heavy-event set (registered only while recipes are tracked)
 -- ============================================================
+Commodity.Register(CS, RefreshList, Purchased, Recheck)
+
 local HEAVY = {
     "BAG_UPDATE_DELAYED",
     "CRAFTINGORDERS_ORDER_PLACEMENT_RESPONSE",
@@ -1104,23 +809,19 @@ function CS:Activate()
     end
 end
 
+local function StopTracking()
+    UnregisterHeavy()
+    CancelScan()
+    if CS._shopFrame then CS._shopFrame:Hide() end
+    Commodity.Abort(CS, true)
+    items = {}
+    wipe(purchased)
+end
+
 function CS:Deactivate()
     self:UnregisterEvent("TRACKED_RECIPE_UPDATE")
     self:UnregisterEvent("PLAYER_LOGOUT")
-    UnregisterHeavy()
-
-    AbortPendingBuy(true)
-    UnregisterAllAux()
-    lastBuyID = nil
-
-    if pendingScan then pendingScan:Cancel(); pendingScan = nil end
-    scanRunning = false
-
-    -- Drop the shopping list too: RebuildShopFrame (theme switch) and
-    -- ShowIfNeeded would otherwise re-show a panel built while the module was
-    -- still on. Activate rescans from scratch.
-    items = {}
-    if CS._shopFrame then CS._shopFrame:Hide() end
+    StopTracking()
 end
 
 function CS:OnLogout()
@@ -1138,9 +839,7 @@ function CS:OnTrackedRecipeUpdate()
         RegisterHeavy()
         ScheduleScan()
     else
-        UnregisterHeavy()
-        if pendingScan then pendingScan:Cancel(); pendingScan = nil end
-        if CS._shopFrame then CS._shopFrame:Hide() end
+        StopTracking()
     end
 end
 
@@ -1154,37 +853,25 @@ end
 
 function CS:CRAFTINGORDERS_ORDER_PLACEMENT_RESPONSE(_, result)
     if not IsEnabled() then return end
-    if result == 0 and not scanRunning then DoScan() end
+    if result == 0 then DoScan() end
 end
 
 function CS:AUCTION_HOUSE_SHOW()
     if not IsEnabled() then return end
     DoScan()
-    ShowIfNeeded()
 end
 
 function CS:AUCTION_HOUSE_CLOSED()
-    -- Close any open confirm popup first: its 15 s ticker would otherwise call
-    -- CancelCommoditiesPurchase against an Auction House that is already gone,
-    -- which is a hard Lua error. cancelServerSide is deliberately false here --
-    -- there is no AH left to cancel against.
-    AbortPendingBuy(false)
-    lastBuyID = nil
+    CancelScan()
     if CS._shopFrame then CS._shopFrame:Hide() end
-    UnregisterAllAux()
+    Commodity.Abort(CS, false)
+    items = {}
 end
 
--- Called by SP.RefreshTheme() so accent-colored elements rebuild with new colors.
+-- Recolour in place. Recreating the named frame abandons every pooled row
+-- and clears the user's search on every profile import.
 function CS.RebuildShopFrame()
-    if CS._shopFrame then
-        CS._shopFrame:Hide()
-        CS._shopFrame:SetParent(nil)
-        CS._shopFrame = nil
-        rowPool = {}  -- row frames reference old parent; must be recreated too
-    end
-    -- If the AH is already open, recreate and show immediately —
-    -- AUCTION_HOUSE_SHOW won't fire again for an already-open AH.
-    if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
-        ShowIfNeeded()
-    end
+    if not CS._shopFrame then return end
+    CS._shopFrame:Repaint()
+    RefreshList()
 end

@@ -516,7 +516,7 @@ end
 --
 -- For pages whose SHAPE depends on data -- a list you can add rows to -- where
 -- Refresh only re-reads values into rows that already exist.
-function GUI:RebuildPage(id)
+function GUI:InvalidatePage(id)
     self.PageCache = self.PageCache or {}
     local old = self.PageCache[id]
     if old then
@@ -524,6 +524,10 @@ function GUI:RebuildPage(id)
         self.PageCache[id] = nil
         if self._activePage == old then self._activePage = nil end
     end
+end
+
+function GUI:RebuildPage(id)
+    self:InvalidatePage(id)
     self:SelectItem(id)
 end
 
@@ -1281,7 +1285,13 @@ function GUI.OnThemeChanged()
 end
 
 -- Called after anything rewrites the profile behind the UI's back.
-function GUI.OnProfileChanged()
+function GUI.OnProfileChanged(imported)
+    -- Release rows capture their label and removal index at build time.
+    -- Rebuild on the next visit without navigating away from Home.
+    if imported and imported.autoRelease and imported.autoRelease.zones then
+        GUI:InvalidatePage("autorelease")
+        if selectedItem == "autorelease" then GUI:RefreshContent() end
+    end
     GUI.RefreshAll()
     ReapplyGates()
     GUI.UpdateProfileLabel()

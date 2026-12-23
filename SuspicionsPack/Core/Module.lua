@@ -37,6 +37,20 @@
 
 local SP = SuspicionsPack
 
+-- Guild rosters can qualify local names while whispers omit the home realm.
+-- Never drop a remote realm when deciding who may join or invite the player.
+function SP.PlayerNameKey(name)
+    if issecretvalue and issecretvalue(name) then return nil end
+    if type(name) ~= "string" or name == "" then return nil end
+    local player, realm = name:match("^([^-]+)%-(.+)$")
+    if not player then
+        if name:find("-", 1, true) then return nil end
+        player = name
+        realm = GetNormalizedRealmName and GetNormalizedRealmName() or ""
+    end
+    return player:lower() .. "-" .. realm:gsub("[%s%-]", ""):lower()
+end
+
 -- ============================================================
 -- The mixin
 -- ============================================================
@@ -71,10 +85,12 @@ function ModuleMixin:Refresh()
         end
         self:Activate()
     else
-        self:Deactivate()
         if self.IsEnabled and self:IsEnabled() then
-            self:Disable()  -- -> OnDisable -> UnregisterAllEvents + Deactivate
+            -- AceAddon returns true after OnDisable has already deactivated
+            -- the module. A queued module may only have its flag cleared.
+            if self:Disable() then return end
         end
+        self:Deactivate()
     end
 end
 

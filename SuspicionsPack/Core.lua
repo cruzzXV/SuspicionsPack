@@ -11,7 +11,7 @@ local Perf = NS.Perf
 SP.Perf = Perf
 Perf.InstrumentAce(SP, "Core")
 local hooksecurefunc = Perf.HookFunc("Core")
-SP.VERSION = "2.22.0"
+SP.VERSION = "2.22.1"
 SP.DEBUG   = false   -- set true in-game with: /run SuspicionsPack.DEBUG = true
 
 --- Conditional debug print. Usage: SP:Debug("AutoBuy", "price=", total)
@@ -434,7 +434,7 @@ function SP.RefreshTheme()
     -- Repaint the cursor if it's using the theme accent color
     if SP.Cursor and SP.Cursor.Refresh then SP.Cursor.Refresh() end
 
-    -- Rebuild CraftShopper frame so accent-baked colors pick up the new theme
+    -- Update the shopping panel in place, keeping its search and row pool.
     if SP.CraftShopper and SP.CraftShopper.RebuildShopFrame then
         SP.CraftShopper.RebuildShopFrame()
     end
@@ -1326,6 +1326,9 @@ function SP:OnEnable()
     -- game engine's own startup CVar sweep has already finished.
     local function ApplyCVars()
         SetCVar("preloadWorldNonCriticalObjects", 1)
+        if SP.SpellEffectAlpha and not SP.SpellEffectAlpha:IsOn() then
+            SP.SpellEffectAlpha.RestoreSaved()
+        end
     end
     if IsLoggedIn() then
         ApplyCVars()
@@ -1347,36 +1350,40 @@ end
 local SP_NOTIFY_FONT = "Interface\\AddOns\\SuspicionsPack\\Media\\Fonts\\Expressway.ttf"
 
 function SP.ShowNotification(text)
-    -- Kill any existing notification
-    if SP._notifFrame then
-        SP._notifFrame:Hide()
-        SP._notifFrame = nil
+    local f = SP._notifFrame
+    if not f then
+        f = CreateFrame("Frame", nil, UIParent)
+        f:SetToplevel(true)
+        f:SetFrameStrata("TOOLTIP")
+        f:SetFrameLevel(150)
+        f:SetSize(400, 50)
+        f:SetPoint("CENTER", UIParent, "CENTER", 0, 300)
+        f.label = f:CreateFontString(nil, "OVERLAY")
+        f.label:SetPoint("CENTER")
+        SP._notifFrame = f
     end
-
-    local f = CreateFrame("Frame", nil, UIParent)
-    f:SetToplevel(true)
-    f:SetFrameStrata("TOOLTIP")
-    f:SetFrameLevel(150)
-    f:SetSize(400, 50)
-    f:SetPoint("CENTER", UIParent, "CENTER", 0, 300)
-
-    local fs = f:CreateFontString(nil, "OVERLAY")
-    fs:SetPoint("CENTER")
-    fs:SetFont(SP_NOTIFY_FONT, 16, "SOFTOUTLINE")
+    local fs = f.label
+    if f.timer then f.timer:Cancel() end
+    if UIFrameFadeRemoveFrame then UIFrameFadeRemoveFrame(fs) end
+    SP.SetFontSafe(fs, SP_NOTIFY_FONT, 16, "SOFTOUTLINE")
     fs:SetText(text)
 
     UIFrameFadeIn(fs, 0.2, 0, 1)
     f:Show()
 
-    C_Timer.After(2, function()
+    local fade
+    fade = C_Timer.NewTimer(2, function()
+        if f.timer ~= fade then return end
         UIFrameFadeOut(fs, 1.5, 1, 0)
-        C_Timer.After(1.6, function()
+        local hide
+        hide = C_Timer.NewTimer(1.6, function()
+            if f.timer ~= hide then return end
+            f.timer = nil
             f:Hide()
-            if SP._notifFrame == f then SP._notifFrame = nil end
         end)
+        f.timer = hide
     end)
-
-    SP._notifFrame = f
+    f.timer = fade
 end
 
 -- ============================================================
@@ -1614,6 +1621,20 @@ SP.Changelog = {
     -- Write these for someone opening the window to see what changed, not for
     -- someone reading the diff. What the player gets, in their words; the why
     -- belongs in CHANGELOG.md. Avoid "--" in the text: it shows up literally.
+    ["2.22.1"] = {
+        { type = "fix", text = "Auto Buy and Craft Shopper recheck quantities before you confirm a purchase." },
+        { type = "fix", text = "Auto Buy skips vendor offers that cost extra currency." },
+        { type = "fix", text = "Auto Invite and Auto Accept now check the player's realm." },
+        { type = "fix", text = "Imported profiles replace old invite keywords and release spots." },
+        { type = "fix", text = "Turning off Auto Release cancels a pending release." },
+        { type = "fix", text = "Potion alerts work again when cooldown updates arrive late." },
+        { type = "fix", text = "Disabling spell overlays or bag bar hiding restores your previous settings." },
+        { type = "fix", text = "WoW: Forever: BiS Route clears old reminders when you leave a dungeon." },
+        { type = "fix", text = "WoW: Forever: Auto Equip checks your location again after combat." },
+        { type = "fix", text = "Auto Buy scans your bags once per shopping list." },
+        { type = "fix", text = "Craft Shopper reuses its window and avoids duplicate refreshes." },
+        { type = "fix", text = "WoW: Forever: Datatexts refresh once per layout change." },
+    },
     ["2.22.0"] = {
         { type = "new", text = "WoW: Forever: BiS Route knows which boss drops each Hyjal Summit and Barrow Deeps piece." },
         { type = "fix", text = "WoW: Forever: BiS Route only reminds you about reals on bosses that give them." },

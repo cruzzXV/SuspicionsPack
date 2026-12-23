@@ -86,10 +86,10 @@ function DT.List()
     local list = {}
     for _, id in ipairs(order) do list[#list + 1] = id end
     table.sort(list, function(a, b)
-        local da, db = defs[a], defs[b]
-        local ga, gb = da.group or "~", db.group or "~"
+        local left, right = defs[a], defs[b]
+        local ga, gb = left.group or "~", right.group or "~"
         if ga ~= gb then return ga < gb end
-        return (da.name or a) < (db.name or b)
+        return (left.name or a) < (right.name or b)
     end)
     local out = { { key = NONE, label = "(empty)" } }
     for _, id in ipairs(list) do
@@ -787,7 +787,8 @@ function DT:Activate()
     DT._active = true
     inCombat = InCombatLockdown() and true or false
     DT.RequestLayout()
-    DT.ApplyStyle()
+    -- Layout applies styles and refreshes every live provider. Only combat defers it.
+    if pendingLayout then DT.ApplyStyle() end
 end
 
 function DT:Deactivate()

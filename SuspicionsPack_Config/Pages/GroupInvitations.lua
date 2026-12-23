@@ -82,7 +82,7 @@ GUI.RegisterPage{
             desc    = "Comma-separated. Exact match, case-insensitive.",
             default = KeywordsToStr(page.defaults and page.defaults.keywords),
             get     = function() return KeywordsToStr(db.keywords) end,
-            set     = function(v) db.keywords = StrToKeywords(v) end,
+            set     = function(v) SP.AutoInvite.SetKeywords(db, StrToKeywords(v)) end,
             maxLen  = 200,
         }
         c1:EndGate()

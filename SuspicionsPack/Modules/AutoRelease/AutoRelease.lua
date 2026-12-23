@@ -76,8 +76,9 @@ local function ShouldRelease(db, here)
         return true, "pvp"
     end
 
-    for _, entry in ipairs(db.zones or {}) do
-        if entry.enabled ~= false and AutoRelease.EntryMatches(entry, here) then
+    if type(db.zones) ~= "table" then return false end
+    for _, entry in ipairs(db.zones) do
+        if AutoRelease.EntryMatches(entry, here) and entry.enabled ~= false then
             return true, entry.name or "zone"
         end
     end
@@ -88,11 +89,16 @@ end
 -- Release
 -- ============================================================
 
-local pending = false
+local pending
+
+local function CancelRelease()
+    if pending then
+        pending:Cancel()
+        pending = nil
+    end
+end
 
 local function DoRelease()
-    pending = false
-
     -- Re-checked at the last moment, not at scheduling time. A battle rez that
     -- landed during the delay is the whole reason the delay exists: releasing
     -- through it throws away someone's cooldown.
@@ -123,18 +129,26 @@ function AutoRelease:OnPlayerDead()
     local delay = db.delay
     if delay == nil then delay = 2 end
 
-    pending = true
-    if delay <= 0 then
+    if type(delay) ~= "number" or not (delay >= 0 and delay < math.huge) then return end
+    if delay == 0 then
         DoRelease()
     else
-        C_Timer.After(delay, DoRelease)
+        local timer
+        timer = C_Timer.NewTimer(delay, function()
+            -- A callback already queued for a previous death must neither
+            -- release early nor clear the next death's timer.
+            if pending ~= timer then return end
+            pending = nil
+            if self:IsOn() and ShouldRelease(self:GetDB(), AutoRelease.Describe()) then
+                DoRelease()
+            end
+        end)
+        pending = timer
     end
 end
 
--- Getting rezzed cancels nothing by itself -- DoRelease re-checks -- but
--- clearing the flag lets a second death schedule a second release.
 function AutoRelease:OnPlayerAlive()
-    pending = false
+    CancelRelease()
 end
 
 -- ============================================================
@@ -196,5 +210,5 @@ function AutoRelease:Deactivate()
     self:UnregisterEvent("PLAYER_ALIVE")
     self:UnregisterEvent("PLAYER_UNGHOST")
     self:UnregisterEvent("RESURRECT_REQUEST")
-    pending = false
+    CancelRelease()
 end

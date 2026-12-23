@@ -45,8 +45,9 @@ end
 -- ============================================================
 local f = CreateFrame("Frame")
 f:RegisterEvent("ADDON_LOADED")
-f:SetScript("OnEvent", function(_, _, addon)
+f:SetScript("OnEvent", function(self, _, addon)
     if addon == ADDON_NAME or addon == "Details" then
         RegisterInDetails()
+        if registered then self:UnregisterEvent("ADDON_LOADED") end
     end
 end)

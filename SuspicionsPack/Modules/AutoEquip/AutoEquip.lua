@@ -35,7 +35,7 @@ local _issecretvalue = issecretvalue or function() return false end
 -- true in one of the commission's instances, false elsewhere, nil when it will not say.
 local function InCommissionPlace()
     local _, _, _, _, _, _, _, mapID = GetInstanceInfo()
-    if _issecretvalue(mapID) then return nil end
+    if _issecretvalue(mapID) or type(mapID) ~= "number" then return nil end
     return COMMISSION_MAPS[mapID] == true
 end
 
@@ -67,7 +67,18 @@ end
 -- inside: { slot = 13 or 14, item = itemID or nil for an empty slot }.
 local function Record()
     local c = SP.GetCharDB()
-    return type(c.autoEquip) == "table" and c.autoEquip.swapped or nil
+    if type(c.autoEquip) ~= "table" then return nil end
+    local rec = c.autoEquip.swapped
+    if rec == nil then return nil end
+    -- Saved across sessions: never pass a damaged record to the inventory API.
+    if type(rec) == "table" and (rec.slot == TRINKET_1 or rec.slot == TRINKET_2) then
+        local item = rec.item
+        if item == nil or (type(item) == "number" and item > 0 and item % 1 == 0 and item ~= COMMISSION) then
+            return rec
+        end
+    end
+    c.autoEquip.swapped = nil
+    return nil
 end
 local function SetRecord(rec)
     local c = SP.GetCharDB()
@@ -83,7 +94,7 @@ AE.Record = Record
 function AE:SetPending(what)
     self.pending = what
     for _, event in ipairs(WAIT_EVENTS) do
-        if what then self:RegisterEvent(event, "Try") else self:UnregisterEvent(event) end
+        if what then self:RegisterEvent(event, "OnZone") else self:UnregisterEvent(event) end
     end
 end
 
@@ -120,12 +131,8 @@ function AE:Restore()
     C_Item.EquipItemByName(rec.item, rec.slot)
 end
 
-function AE:Try()
-    if self.pending == "wear" then self:Wear()
-    elseif self.pending == "restore" then self:Restore() end
-end
-
 -- Only a change of place starts a swap: inside, the commission goes on once.
+-- Recheck the map on every retry: combat or death can end before the zone event.
 function AE:OnZone()
     local inside = InCommissionPlace()
     if inside == nil then return end
@@ -137,7 +144,8 @@ function AE:OnZone()
             self:SetPending(Record() and "restore" or nil)
         end
     end
-    self:Try()
+    if self.pending == "wear" then self:Wear()
+    elseif self.pending == "restore" then self:Restore() end
 end
 
 -- ============================================================

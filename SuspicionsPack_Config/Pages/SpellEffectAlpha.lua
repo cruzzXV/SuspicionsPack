@@ -72,10 +72,8 @@ GUI.RegisterPage{
         -- Writes always land in the profile; the CVar is only touched when the
         -- slider is for the spec being played right now.
         local function ApplyIfCurrent(specID)
-            local index = GetSpecialization and GetSpecialization() or 0
-            local cur   = (index and index > 0 and GetSpecializationInfo)
-                          and GetSpecializationInfo(index) or 0
-            if cur == specID then page.apply() end
+            local mod = SP.SpellEffectAlpha
+            if mod and mod.ResolveSpecID and mod.ResolveSpecID() == specID then page.apply() end
         end
 
         local names = SP.SpellEffectAlpha and SP.SpellEffectAlpha.SpecNames or {}

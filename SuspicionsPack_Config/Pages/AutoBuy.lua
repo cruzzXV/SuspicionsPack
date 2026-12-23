@@ -221,7 +221,7 @@ local function MakeItemIcon(parentFrame, itemID, watch, onResolved)
     tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 
     local function TrySet()
-        local icon = select(10, GetItemInfo(itemID))
+        local icon = C_Item.GetItemIconByID(itemID)
         if not icon then return false end
         tex:SetTexture(icon)
         return true
@@ -514,7 +514,7 @@ local function MakeItemRow(parentFrame, db, preset, watch)
     RefreshName = function()
         -- Prefer the live, localised name; the preset's own is an English
         -- fallback for an item the client has not cached yet.
-        nameFS:SetText(GetItemInfo(preset.id) or preset.name or ("Item " .. preset.id))
+        nameFS:SetText(C_Item.GetItemNameByID(preset.id) or preset.name or ("Item " .. preset.id))
         local q = ReadItem(db, preset, "quality")
         if preset.q2 then
             idFS:SetText(("ID %d  (Q%d)"):format(q == 2 and preset.q2 or preset.id, q))
