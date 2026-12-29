@@ -11,7 +11,7 @@ local Perf = NS.Perf
 SP.Perf = Perf
 Perf.InstrumentAce(SP, "Core")
 local hooksecurefunc = Perf.HookFunc("Core")
-SP.VERSION = "2.22.1"
+SP.VERSION = "2.22.2"
 SP.DEBUG   = false   -- set true in-game with: /run SuspicionsPack.DEBUG = true
 
 --- Conditional debug print. Usage: SP:Debug("AutoBuy", "price=", total)
@@ -1621,6 +1621,12 @@ SP.Changelog = {
     -- Write these for someone opening the window to see what changed, not for
     -- someone reading the diff. What the player gets, in their words; the why
     -- belongs in CHANGELOG.md. Avoid "--" in the text: it shows up literally.
+    ["2.22.2"] = {
+        { type = "fix", text = "WoW: Forever: BiS Route shows which boss drops raid set pieces and other missing raid items." },
+        { type = "fix", text = "WoW: Forever: BiS Route now tracks every boss kill in The Barrow Deeps." },
+        { type = "change", text = "WoW: Forever: BiS Route no longer lists Molten Core, which is not open yet." },
+        { type = "change", text = "WoW: Forever: BiS Route uses the latest wowsims weights for Hunters, Retribution Paladins and Warriors." },
+    },
     ["2.22.1"] = {
         { type = "fix", text = "Auto Buy and Craft Shopper recheck quantities before you confirm a purchase." },
         { type = "fix", text = "Auto Buy skips vendor offers that cost extra currency." },

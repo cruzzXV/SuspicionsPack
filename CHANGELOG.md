@@ -4,6 +4,19 @@
 
 ---
 
+## 2026-12-29 — 2.22.2
+
+- `Modules/BisRoute/Data.lua` régénéré depuis wowsims v1.0.164 (`af82f56`) et les tables du client
+  1.60.1.71619. Les pièces de Hyjal Summit, des Barrow Deeps et d'Onyxia ajoutées depuis (sets de raid
+  compris) s'affichaient sous « No source for this character ». Elles ont maintenant leur boss.
+- Tous les boss des Barrow Deeps ont leur rencontre : ils se rangent dans l'ordre du raid et leur mort est
+  reconnue. Le butin que wowsims range sous un nom de coffre (« Cache of the Warden », « Del'lynar's Effects »,
+  « Council of Thorns ») est rattaché à son boss dans le générateur local.
+- Molten Core n'est plus dans les données : wowsims l'a retiré, le raid n'est pas ouvert sur Forever.
+- Les poids de stats de Chasseur, Paladin Vindicte et Guerrier suivent ceux de wowsims.
+
+---
+
 ## 2026-12-23 — 2.22.1
 
 Revue Retail et Forever sur la base de `1f652b5`. Les trois fichiers .toc, `SP.VERSION`,
